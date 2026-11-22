@@ -335,8 +335,6 @@ class Booking {
   final DateTime? checkInTime;
   final DateTime? checkOutTime;
   final BookingStatus status;
-  final bool idHeld;
-  final String? idBinLocation;
   final String qrAuthCode;
 
   const Booking({
@@ -356,8 +354,6 @@ class Booking {
     this.checkInTime,
     this.checkOutTime,
     required this.status,
-    this.idHeld = false,
-    this.idBinLocation,
     required this.qrAuthCode,
   });
 
@@ -372,8 +368,6 @@ class Booking {
     DateTime? checkInTime,
     DateTime? checkOutTime,
     BookingStatus? status,
-    bool? idHeld,
-    String? idBinLocation,
   }) {
     return Booking(
       id: id,
@@ -392,8 +386,6 @@ class Booking {
       checkInTime: checkInTime ?? this.checkInTime,
       checkOutTime: checkOutTime ?? this.checkOutTime,
       status: status ?? this.status,
-      idHeld: idHeld ?? this.idHeld,
-      idBinLocation: idBinLocation ?? this.idBinLocation,
       qrAuthCode: qrAuthCode,
     );
   }
@@ -429,8 +421,6 @@ class Booking {
           ? DateTime.tryParse(map['check_out_time'].toString())?.toLocal()
           : null,
       status: BookingStatus.fromString(map['status']?.toString() ?? 'reserved'),
-      idHeld: (map['id_held'] as bool?) ?? false,
-      idBinLocation: map['id_bin_location']?.toString(),
       qrAuthCode: map['qr_auth_code']?.toString() ?? 'LS-0000',
     );
   }
@@ -452,8 +442,6 @@ class Booking {
         'check_in_time': checkInTime?.toUtc().toIso8601String(),
         'check_out_time': checkOutTime?.toUtc().toIso8601String(),
         'status': status.dbValue,
-        'id_held': idHeld,
-        'id_bin_location': idBinLocation,
         'qr_auth_code': qrAuthCode,
       };
 }
