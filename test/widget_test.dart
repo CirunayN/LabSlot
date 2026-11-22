@@ -19,14 +19,14 @@ void main() {
       container.dispose();
     });
 
-    test('Auth: Starts empty, enforces 6-digit student ID, rejects wrong password, allows ID login', () async {
+    test('Auth: Starts empty, supports optional 6-digit student ID, rejects wrong password, allows ID login', () async {
       // Zero hardcoded seed data at startup
       final startState = container.read(labSlotProvider);
       expect(startState.currentUser, isNull);
       expect(startState.users, isEmpty);
       expect(startState.rooms, isEmpty);
 
-      // Student registration rejects non-6-digit ID
+      // Student registration rejects non-6-digit ID when provided
       final badIdRes = await controller.signUpWithCredentials(
         email: 'marco@campus.edu.ph',
         password: 'password123',
@@ -36,6 +36,21 @@ void main() {
         role: UserRole.student,
       );
       expect(badIdRes.success, isFalse);
+
+      // Student registration succeeds when Student ID is omitted (optional)
+      final optionalIdSignUp = await controller.signUpWithCredentials(
+        email: 'optional@campus.edu.ph',
+        password: 'password123',
+        fullName: 'Optional Student',
+        studentIdNumber: '',
+        courseDepartment: 'BSIT',
+        role: UserRole.student,
+      );
+      expect(optionalIdSignUp.success, isTrue);
+      expect(
+        container.read(labSlotProvider).currentUser?.studentIdNumber,
+        isNull,
+      );
 
       // Student registration succeeds with valid 6-digit ID
       final studentSignUp = await controller.signUpWithCredentials(
@@ -47,7 +62,10 @@ void main() {
         role: UserRole.student,
       );
       expect(studentSignUp.success, isTrue);
-      expect(container.read(labSlotProvider).currentUser?.studentIdNumber, '543210');
+      expect(
+        container.read(labSlotProvider).currentUser?.studentIdNumber,
+        '543210',
+      );
 
       // Custodian & Admin register without needing any ID
       final custodianSignUp = await controller.signUpWithCredentials(
@@ -59,7 +77,10 @@ void main() {
         role: UserRole.custodian,
       );
       expect(custodianSignUp.success, isTrue);
-      expect(container.read(labSlotProvider).currentUser?.studentIdNumber, isNull);
+      expect(
+        container.read(labSlotProvider).currentUser?.studentIdNumber,
+        isNull,
+      );
 
       final adminSignUp = await controller.signUpWithCredentials(
         email: 'admin@campus.edu.ph',
@@ -70,7 +91,10 @@ void main() {
         role: UserRole.admin,
       );
       expect(adminSignUp.success, isTrue);
-      expect(container.read(labSlotProvider).currentUser?.studentIdNumber, isNull);
+      expect(
+        container.read(labSlotProvider).currentUser?.studentIdNumber,
+        isNull,
+      );
 
       // Sign out and verify wrong password is REJECTED (no bypass!)
       controller.signOut();
@@ -89,7 +113,10 @@ void main() {
         password: 'password123',
       );
       expect(idLogin.success, isTrue);
-      expect(container.read(labSlotProvider).currentUser?.fullName, 'Marco Santos');
+      expect(
+        container.read(labSlotProvider).currentUser?.fullName,
+        'Marco Santos',
+      );
 
       // Admin logs in using email without any student ID
       controller.signOut();
@@ -101,7 +128,7 @@ void main() {
       expect(container.read(labSlotProvider).currentUser?.role, UserRole.admin);
     });
 
-    test('Full End-to-End Flow: Admin Inventory -> Student Booking -> Custodian Escrow -> Maintenance -> Chat -> Reports', () async {
+    test('Full End-to-End Flow: Admin Inventory -> Student Booking -> Custodian Check-In -> Maintenance -> Chat -> Reports', () async {
       // Register Admin, Custodian, and 2 Students
       await controller.signUpWithCredentials(
         email: 'admin@campus.edu.ph',
@@ -181,7 +208,7 @@ void main() {
         throwsArgumentError,
       );
 
-      // 3. Student 1 books PC-01, Custodian checks in with Bin-07
+      // 3. Student 1 books PC-01, Custodian checks in
       controller.switchActiveAccount(student1Id);
       final pc1 = container
           .read(labSlotProvider)
@@ -193,13 +220,13 @@ void main() {
         courseworkTag: 'Flutter',
       );
       expect(bookRes.success, isTrue);
-      final booking1 =
-          container.read(labSlotProvider).activeBookingForCurrentUser!;
+      final booking1 = container
+          .read(labSlotProvider)
+          .activeBookingForCurrentUser!;
 
       controller.switchActiveAccount(custodianId);
       final checkInRes = controller.processStudentCheckIn(
         bookingId: booking1.id,
-        idBinLocation: 'Bin-07',
       );
       expect(checkInRes.success, isTrue);
 
@@ -249,7 +276,11 @@ void main() {
         description: 'Loose ethernet jack',
       );
       expect(flagRes.success, isTrue);
-      final ticketId = container.read(labSlotProvider).maintenanceTickets.first.id;
+      final ticketId = container
+          .read(labSlotProvider)
+          .maintenanceTickets
+          .first
+          .id;
       final resolveRes = controller.resolveMaintenanceTicket(
         ticketId: ticketId,
         repairNotes: 'Replaced RJ45 connector',
@@ -301,7 +332,7 @@ void main() {
   });
 
   testWidgets(
-    'Starts on LoginScreen, handles 6-digit student ID visibility, and renders all tabs without overflow on 360x780 phone',
+    'Starts on LoginScreen without Account Role dropdown, allows optional Student ID, and renders all tabs without overflow on 360x780 phone',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(360, 780);
       tester.view.devicePixelRatio = 1.0;
@@ -315,19 +346,15 @@ void main() {
       expect(find.byKey(const Key('login-email-field')), findsOneWidget);
       expect(find.byKey(const Key('login-password-field')), findsOneWidget);
 
-      // Switch to Create Account: Student ID field is shown for Student
+      // Switch to Create Account: Account Role dropdown is removed; Course & Email Address labels are shown
       await tester.tap(find.text('Create Account'));
       await tester.pumpAndSettle();
+      expect(find.byKey(const Key('signup-role-dropdown')), findsNothing);
       expect(find.byKey(const Key('signup-id-field')), findsOneWidget);
+      expect(find.text('Course'), findsOneWidget);
+      expect(find.text('Email Address'), findsOneWidget);
 
-      // Switch Role to System Administrator -> Student ID field hides!
-      await tester.tap(find.byKey(const Key('signup-role-dropdown')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('System Administrator').last);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('signup-id-field')), findsNothing);
-
-      // Register System Administrator without needing an ID
+      // Register Dr. Elena without entering a Student ID (optional)
       await tester.enterText(
         find.byKey(const Key('signup-fullname-field')),
         'Dr. Elena',
@@ -343,12 +370,23 @@ void main() {
       await tester.tap(find.byKey(const Key('sign-in-button')));
       await tester.pumpAndSettle();
 
-      // Inside Admin LabSlotShell with Option A names (no '&')
+      // Promote Dr. Elena to System Administrator (only super admin can change roles)
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(LabSlotApp)),
+      );
+      final elenaId = container.read(labSlotProvider).currentUser!.id;
+      container
+          .read(labSlotProvider.notifier)
+          .updateUserRole(elenaId, UserRole.admin);
+      await tester.pumpAndSettle();
+
+      // Inside Admin LabSlotShell (user email/name removed from top-left header)
       expect(find.text('LabSlot'), findsOneWidget);
-      expect(find.text('Dr. Elena'), findsOneWidget);
+      expect(find.text('Admin'), findsOneWidget);
+      expect(find.text('Dr. Elena'), findsNothing);
       expect(find.text('Lab Inventory'), findsOneWidget);
       expect(find.text('Users'), findsOneWidget);
-      expect(find.text('CHED Reports'), findsOneWidget);
+      expect(find.text('Reports'), findsOneWidget);
 
       // Create COMLAB-1 as Admin
       await tester.enterText(
@@ -369,10 +407,10 @@ void main() {
       await tester.tap(find.byKey(const Key('admin-create-room-button')));
       await tester.pumpAndSettle();
 
-      // Check Users & CHED Reports tabs on 360px phone
+      // Check Users & Reports tabs on 360px phone
       await tester.tap(find.text('Users'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('CHED Reports'));
+      await tester.tap(find.text('Reports'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('report-validation-banner')), findsOneWidget);
 
@@ -401,7 +439,13 @@ void main() {
       await tester.tap(find.byKey(const Key('sign-in-button')));
       await tester.pumpAndSettle();
 
-      // Inside Student view with Option A tabs: Labs, Booking Pass, Help Chat
+      // Inside Student view: no top-left user name/email, no top stat cards, minimal filter strip
+      expect(find.text('Marco Santos'), findsNothing);
+      expect(find.text('marco@campus.edu.ph'), findsNothing);
+      expect(find.text('Open Labs'), findsNothing);
+      expect(find.text('Available PCs'), findsNothing);
+      expect(find.text('Fair-Use Strikes'), findsNothing);
+      expect(find.text('Toolchain & Hardware Filters'), findsNothing);
       expect(find.text('Labs'), findsOneWidget);
       expect(find.text('Booking Pass'), findsOneWidget);
       expect(find.text('Help Chat'), findsOneWidget);
@@ -418,6 +462,10 @@ void main() {
       // Send Help Chat message
       await tester.tap(find.text('Help Chat'));
       await tester.pumpAndSettle();
+      ScaffoldMessenger.of(
+        tester.element(find.byKey(const Key('student-chat-send-button'))),
+      ).clearSnackBars();
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const Key('student-chat-input')),
         'Need help with Flutter SDK',
@@ -425,16 +473,11 @@ void main() {
       await tester.tap(find.byKey(const Key('student-chat-send-button')));
       await tester.pumpAndSettle();
 
-      // Sign out and register Custodian (without ID), check all 3 Custodian tabs
+      // Sign out, register Engr. Ramon without ID, then promote to Custodian
       await tester.tap(find.byKey(const Key('sign-out-button')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Create Account'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('signup-role-dropdown')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Laboratory Custodian').last);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('signup-id-field')), findsNothing);
 
       await tester.enterText(
         find.byKey(const Key('signup-fullname-field')),
@@ -451,7 +494,13 @@ void main() {
       await tester.tap(find.byKey(const Key('sign-in-button')));
       await tester.pumpAndSettle();
 
-      // Inside Custodian view with Option A tabs: Check-In, Maintenance, Help Inbox
+      final ramonId = container.read(labSlotProvider).currentUser!.id;
+      container
+          .read(labSlotProvider.notifier)
+          .updateUserRole(ramonId, UserRole.custodian);
+      await tester.pumpAndSettle();
+
+      // Inside Custodian view with tabs: Check-In, Maintenance, Help Inbox
       expect(find.text('Check-In'), findsOneWidget);
       expect(find.text('Maintenance'), findsOneWidget);
       expect(find.text('Help Inbox'), findsOneWidget);
@@ -461,6 +510,7 @@ void main() {
       await tester.ensureVisible(
         find.byKey(const Key('custodian-flag-defect-button')),
       );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('custodian-flag-defect-button')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Cancel'));
@@ -468,7 +518,10 @@ void main() {
 
       await tester.tap(find.text('Help Inbox'));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('resolve-chat-thread-button')), findsOneWidget);
+      expect(
+        find.byKey(const Key('resolve-chat-thread-button')),
+        findsOneWidget,
+      );
     },
   );
 }

@@ -23,7 +23,6 @@ class _AdminAccreditationReportsTabState
   DateTime _startDate = DateTime.now().subtract(const Duration(days: 30));
   DateTime _endDate = DateTime.now();
 
-  /// Replaces non-ASCII dashes/bullets so built-in PDF Helvetica never prints missing glyphs.
   String _pdfSafe(String input) {
     return input
         .replaceAll('—', '-')
@@ -68,9 +67,7 @@ class _AdminAccreditationReportsTabState
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
               pw.Text(
-                _pdfSafe(
-                  'LabSlot - CHED / PACUCOA Laboratory Utilization Report',
-                ),
+                _pdfSafe('LabSlot - Campus Laboratory Utilization Report'),
                 style: pw.TextStyle(
                   fontSize: 16,
                   fontWeight: pw.FontWeight.bold,
@@ -89,7 +86,7 @@ class _AdminAccreditationReportsTabState
               ),
               pw.Divider(height: 24),
               pw.Text(
-                '1. Core Institutional Utilization Metrics',
+                '1. Core Laboratory Utilization Metrics',
                 style: pw.TextStyle(
                   fontSize: 13,
                   fontWeight: pw.FontWeight.bold,
@@ -97,7 +94,7 @@ class _AdminAccreditationReportsTabState
               ),
               pw.SizedBox(height: 8),
               pw.TableHelper.fromTextArray(
-                headers: const ['Compliance Metric', 'Recorded Value'],
+                headers: const ['Utilization Metric', 'Recorded Value'],
                 data: [
                   [
                     'Completed Student Workstation Sessions',
@@ -201,13 +198,17 @@ class _AdminAccreditationReportsTabState
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('CHED / PACUCOA Compliance CSV Export'),
+        title: const Text('Laboratory Utilization CSV Export'),
         content: SingleChildScrollView(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 540),
             child: SelectableText(
               csvString,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 12,
+                color: AppTheme.textPrimary,
+              ),
             ),
           ),
         ),
@@ -270,95 +271,96 @@ class _AdminAccreditationReportsTabState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header and Filter Controls
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Utilization Reports',
-                    style: TextStyle(
-                      fontSize: 16.5,
-                      fontWeight: FontWeight.w800,
-                    ),
+          // Filter Bento Header
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(20),
+            decoration: AppTheme.bentoCard(radius: 22),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Utilization Analytics & Reports',
+                  style: TextStyle(
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.textPrimary,
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Audit Period: ${dateFmt.format(_startDate)} to ${dateFmt.format(_endDate)}',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      color: Color(0xFF64748B),
-                    ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Period: ${dateFmt.format(_startDate)} to ${dateFmt.format(_endDate)}',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: AppTheme.textSecondary,
                   ),
-                  const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: isPhone ? double.infinity : 240,
+                ),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: isPhone ? double.infinity : 240,
+                      ),
+                      child: DropdownButtonFormField<String>(
+                        key: ValueKey('report-scope-$validRoomFilter'),
+                        initialValue: validRoomFilter,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Laboratory Scope',
                         ),
-                        child: DropdownButtonFormField<String>(
-                          key: ValueKey('report-scope-$validRoomFilter'),
-                          initialValue: validRoomFilter,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Laboratory Scope',
+                        items: [
+                          const DropdownMenuItem(
+                            value: 'ALL',
+                            child: Text('All Campus Laboratories'),
                           ),
-                          items: [
-                            const DropdownMenuItem(
-                              value: 'ALL',
-                              child: Text('All Campus Laboratories'),
+                          for (final r in state.rooms)
+                            DropdownMenuItem(
+                              value: r.id,
+                              child: Text(r.code),
                             ),
-                            for (final r in state.rooms)
-                              DropdownMenuItem(
-                                value: r.id,
-                                child: Text(r.code),
-                              ),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) {
-                              setState(() => _selectedRoomFilter = v);
-                            }
-                          },
-                        ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) {
+                            setState(() => _selectedRoomFilter = v);
+                          }
+                        },
                       ),
-                      OutlinedButton.icon(
-                        key: const Key('report-start-date-button'),
-                        onPressed: () => _pickDate(isStart: true),
-                        icon: const Icon(Icons.date_range_rounded, size: 18),
-                        label: Text('Start: ${dateFmt.format(_startDate)}'),
-                      ),
-                      OutlinedButton.icon(
-                        key: const Key('report-end-date-button'),
-                        onPressed: () => _pickDate(isStart: false),
-                        icon: const Icon(Icons.event_rounded, size: 18),
-                        label: Text('End: ${dateFmt.format(_endDate)}'),
-                      ),
-                      ElevatedButton.icon(
-                        key: const Key('export-pdf-report-button'),
-                        onPressed: (report != null && report.hasRecords)
-                            ? () => _exportPdfReport(report!)
-                            : null,
-                        icon: const Icon(Icons.picture_as_pdf_rounded),
-                        label: const Text('Export PDF'),
-                      ),
-                      OutlinedButton.icon(
-                        key: const Key('export-csv-report-button'),
-                        onPressed: (report != null && report.hasRecords)
-                            ? () => _showCsvExportDialog(context, report!)
-                            : null,
-                        icon: const Icon(Icons.table_chart_outlined),
-                        label: const Text('Export CSV'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                    ),
+                    OutlinedButton.icon(
+                      key: const Key('report-start-date-button'),
+                      onPressed: () => _pickDate(isStart: true),
+                      icon: const Icon(Icons.date_range_rounded, size: 18),
+                      label: Text('Start: ${dateFmt.format(_startDate)}'),
+                    ),
+                    OutlinedButton.icon(
+                      key: const Key('report-end-date-button'),
+                      onPressed: () => _pickDate(isStart: false),
+                      icon: const Icon(Icons.event_rounded, size: 18),
+                      label: Text('End: ${dateFmt.format(_endDate)}'),
+                    ),
+                    ElevatedButton.icon(
+                      key: const Key('export-pdf-report-button'),
+                      onPressed: (report != null && report.hasRecords)
+                          ? () => _exportPdfReport(report!)
+                          : null,
+                      icon: const Icon(Icons.picture_as_pdf_rounded),
+                      label: const Text('Export PDF'),
+                    ),
+                    OutlinedButton.icon(
+                      key: const Key('export-csv-report-button'),
+                      onPressed: (report != null && report.hasRecords)
+                          ? () => _showCsvExportDialog(context, report!)
+                          : null,
+                      icon: const Icon(Icons.table_chart_outlined),
+                      label: const Text('Export CSV'),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
 
@@ -369,8 +371,10 @@ class _AdminAccreditationReportsTabState
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 color: AppTheme.warningBg,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppTheme.warningAmber),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: AppTheme.warningAmber.withValues(alpha: 0.45),
+                ),
               ),
               child: Row(
                 children: [
@@ -398,53 +402,60 @@ class _AdminAccreditationReportsTabState
           if (report != null) ...[
             const SizedBox(height: 18),
 
-            // KPI Metric Cards
-            Wrap(
-              spacing: 14,
-              runSpacing: 14,
+            // KPI Bento Tiles
+            GridView.count(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              crossAxisCount: isPhone ? 2 : 4,
+              childAspectRatio: isPhone ? 1.25 : 1.55,
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
               children: [
                 _kpiCard(
                   isPhone: isPhone,
                   title: 'Completed Sessions',
                   value: '${report.totalSessionsCompleted}',
-                  subtitle: '${report.totalSeatedHours} Total Seated Hours',
+                  subtitle: '${report.totalSeatedHours} Seated Hrs',
                   icon: Icons.check_circle_outline,
                   color: AppTheme.availableGreen,
+                  tint: AppTheme.availableBg,
                 ),
                 _kpiCard(
                   isPhone: isPhone,
-                  title: 'Lab Utilization Rate',
+                  title: 'Utilization Rate',
                   value:
                       '${report.utilizationRatePercent.toStringAsFixed(1)}%',
                   subtitle:
-                      'Out of ${report.totalAvailableRoomHours} available PC hrs',
+                      'of ${report.totalAvailableRoomHours} PC hrs',
                   icon: Icons.insights_rounded,
                   color: AppTheme.primaryBlue,
+                  tint: const Color(0xFFEFF6FF),
                 ),
                 _kpiCard(
                   isPhone: isPhone,
-                  title: 'Mean Time to Repair (MTTR)',
+                  title: 'Mean Repair Time',
                   value:
                       '${report.averageRepairTurnaroundHours.toStringAsFixed(1)} hrs',
                   subtitle:
-                      '${report.totalDefectsResolved}/${report.totalDefectsReported} Tickets Resolved',
+                      '${report.totalDefectsResolved}/${report.totalDefectsReported} Resolved',
                   icon: Icons.build_circle_outlined,
-                  color: const Color(0xFF7C3AED),
+                  color: AppTheme.primaryIndigo,
+                  tint: const Color(0xFFEEF2FF),
                 ),
                 _kpiCard(
                   isPhone: isPhone,
-                  title: 'Ghost-Slots Auto-Released',
+                  title: 'Auto-Released',
                   value: '${report.totalNoShowsAutoReleased}',
-                  subtitle: '10-Min Grace Period Enforcement',
+                  subtitle: '10-Min Grace Rule',
                   icon: Icons.timer_off_outlined,
                   color: AppTheme.warningAmber,
+                  tint: AppTheme.warningBg,
                 ),
               ],
             ),
 
             const SizedBox(height: 20),
 
-            // Software Demand and Laboratory Breakdown
             Wrap(
               spacing: 18,
               runSpacing: 18,
@@ -453,45 +464,49 @@ class _AdminAccreditationReportsTabState
                   constraints: BoxConstraints(
                     maxWidth: isPhone ? double.infinity : 460,
                   ),
-                  child: Card(
-                    child: Padding(
-                      padding: EdgeInsets.all(isPhone ? 14 : 18),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Coursework Software Demand Breakdown',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 15,
-                            ),
+                  child: Container(
+                    padding: EdgeInsets.all(isPhone ? 16 : 22),
+                    decoration: AppTheme.bentoCard(radius: 22),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Coursework Software Demand',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15,
+                            color: AppTheme.textPrimary,
                           ),
-                          const SizedBox(height: 12),
-                          if (report.softwareDemandCounts.isEmpty)
-                            const Text(
-                              'No software sessions recorded yet.',
-                              style: TextStyle(color: Color(0xFF64748B)),
-                            )
-                          else
-                            for (final entry
-                                in report.softwareDemandCounts.entries)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      flex: 3,
-                                      child: Text(
-                                        entry.key,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                        ),
+                        ),
+                        const SizedBox(height: 14),
+                        if (report.softwareDemandCounts.isEmpty)
+                          const Text(
+                            'No software sessions recorded yet.',
+                            style: TextStyle(color: AppTheme.textSecondary),
+                          )
+                        else
+                          for (final entry
+                              in report.softwareDemandCounts.entries)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    flex: 3,
+                                    child: Text(
+                                      entry.key,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        color: AppTheme.textPrimary,
                                       ),
                                     ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      flex: 4,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    flex: 4,
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(6),
                                       child: LinearProgressIndicator(
                                         value: (entry.value /
                                                 (report.totalSessionsCompleted ==
@@ -501,22 +516,27 @@ class _AdminAccreditationReportsTabState
                                                         .totalSessionsCompleted))
                                             .clamp(0.05, 1.0),
                                         minHeight: 8,
-                                        borderRadius: BorderRadius.circular(4),
+                                        backgroundColor: AppTheme.borderSubtle,
+                                        valueColor:
+                                            const AlwaysStoppedAnimation(
+                                          AppTheme.primaryBlue,
+                                        ),
                                       ),
                                     ),
-                                    const SizedBox(width: 10),
-                                    Text(
-                                      '${entry.value} sessions',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                      ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Text(
+                                    '${entry.value} sessions',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTheme.primaryBlue,
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
-                        ],
-                      ),
+                            ),
+                      ],
                     ),
                   ),
                 ),
@@ -524,56 +544,57 @@ class _AdminAccreditationReportsTabState
                   constraints: BoxConstraints(
                     maxWidth: isPhone ? double.infinity : 460,
                   ),
-                  child: Card(
-                    child: Padding(
-                      padding: EdgeInsets.all(isPhone ? 14 : 18),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Seated Hours by Laboratory Room',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 15,
-                            ),
+                  child: Container(
+                    padding: EdgeInsets.all(isPhone ? 16 : 22),
+                    decoration: AppTheme.bentoCard(radius: 22),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Seated Hours by Laboratory Room',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15,
+                            color: AppTheme.textPrimary,
                           ),
-                          const SizedBox(height: 12),
-                          if (report.roomSessionBreakdown.isEmpty)
-                            const Text(
-                              'No laboratory rooms configured yet.',
-                              style: TextStyle(color: Color(0xFF64748B)),
-                            )
-                          else
-                            for (final entry
-                                in report.roomSessionBreakdown.entries)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        entry.key,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      '${entry.value} seated hrs logged',
+                        ),
+                        const SizedBox(height: 14),
+                        if (report.roomSessionBreakdown.isEmpty)
+                          const Text(
+                            'No laboratory rooms configured yet.',
+                            style: TextStyle(color: AppTheme.textSecondary),
+                          )
+                        else
+                          for (final entry
+                              in report.roomSessionBreakdown.entries)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      entry.key,
+                                      overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
-                                        color: Color(0xFF475569),
-                                        fontWeight: FontWeight.w600,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppTheme.textPrimary,
                                       ),
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    '${entry.value} seated hrs logged',
+                                    style: const TextStyle(
+                                      color: AppTheme.availableGreen,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
                               ),
-                        ],
-                      ),
+                            ),
+                      ],
                     ),
                   ),
                 ),
@@ -582,30 +603,47 @@ class _AdminAccreditationReportsTabState
           ],
 
           if (state.auditLogs.isNotEmpty) ...[
-            const SizedBox(height: 20),
+            const SizedBox(height: 22),
             const Text(
               'Recent System Audit Logs',
-              style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+              style: TextStyle(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.textPrimary,
+              ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             for (final log in state.auditLogs.take(8))
-              Card(
+              Container(
                 margin: const EdgeInsets.only(bottom: 8),
+                decoration: AppTheme.bentoCard(radius: 18),
                 child: ListTile(
-                  leading: const Icon(
-                    Icons.fact_check_outlined,
-                    color: AppTheme.primaryBlue,
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEFF6FF),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.fact_check_outlined,
+                      color: AppTheme.primaryBlue,
+                      size: 19,
+                    ),
                   ),
                   title: Text(
                     '${log.action} • ${log.actorName}',
                     style: const TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 13,
+                      color: AppTheme.textPrimary,
                     ),
                   ),
                   subtitle: Text(
                     log.details,
-                    style: const TextStyle(fontSize: 12),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.textSecondary,
+                    ),
                   ),
                 ),
               ),
@@ -622,49 +660,60 @@ class _AdminAccreditationReportsTabState
     required String subtitle,
     required IconData icon,
     required Color color,
+    required Color tint,
   }) {
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: isPhone ? double.infinity : 225),
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return Container(
+      padding: EdgeInsets.all(isPhone ? 12 : 16),
+      decoration: AppTheme.bentoCard(radius: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      title,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF64748B),
-                      ),
-                    ),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: isPhone ? 11 : 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.textSecondary,
                   ),
-                  Icon(icon, color: color, size: 20),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                value,
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w800,
-                  color: color,
                 ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                subtitle,
-                style: const TextStyle(fontSize: 11.5, color: Color(0xFF475569)),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: tint,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Icon(icon, color: color, size: isPhone ? 15 : 17),
               ),
             ],
           ),
-        ),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: isPhone ? 21 : 24,
+              fontWeight: FontWeight.w800,
+              color: color,
+            ),
+          ),
+          Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 11,
+              color: AppTheme.textSecondary,
+            ),
+          ),
+        ],
       ),
     );
   }
