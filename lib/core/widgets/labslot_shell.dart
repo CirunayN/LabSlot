@@ -33,48 +33,72 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
 
     final navItems = _buildNavItemsForRole(user.role, state);
     final safeIndex = _selectedIndex >= navItems.length ? 0 : _selectedIndex;
+    final roleAccent = _roleColor(user.role);
+    final isPhone = MediaQuery.sizeOf(context).width < 600;
 
     return Scaffold(
+      backgroundColor: AppTheme.surfaceSlate,
       appBar: AppBar(
-        titleSpacing: 16,
+        toolbarHeight: isPhone ? 58 : 64,
+        titleSpacing: isPhone ? 14 : 18,
+        backgroundColor: Colors.white,
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(1),
+          child: Divider(height: 1, color: AppTheme.borderSubtle),
+        ),
         title: Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(8),
+              width: isPhone ? 34 : 38,
+              height: isPhone ? 34 : 38,
               decoration: BoxDecoration(
-                color: AppTheme.primaryBlue.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: AppTheme.primaryBlue.withValues(alpha: 0.35),
-                ),
-              ),
-              child: const Icon(
-                Icons.desktop_windows_rounded,
-                color: AppTheme.primaryBlue,
-                size: 20,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'LabSlot',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 17,
-                    ),
-                  ),
-                  Text(
-                    user.fullName,
-                    style: const TextStyle(
-                      color: Color(0xFF64748B),
-                      fontSize: 11.5,
-                    ),
-                    overflow: TextOverflow.ellipsis,
+                color: roleAccent,
+                borderRadius: BorderRadius.circular(11),
+                boxShadow: [
+                  BoxShadow(
+                    color: roleAccent.withValues(alpha: 0.22),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
                   ),
                 ],
+              ),
+              child: Icon(
+                Icons.grid_view_rounded,
+                color: Colors.white,
+                size: isPhone ? 18 : 20,
+              ),
+            ),
+            const SizedBox(width: 10),
+            const Text(
+              'LabSlot',
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 17.5,
+                letterSpacing: -0.4,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 3,
+                ),
+                decoration: BoxDecoration(
+                  color: roleAccent.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  _shortRoleLabel(user.role),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: roleAccent,
+                  ),
+                ),
               ),
             ),
           ],
@@ -82,8 +106,19 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
         actions: [
           PopupMenuButton<String>(
             key: const Key('actor-switcher-menu'),
-            tooltip: 'Switch Account (Testing)',
-            icon: const Icon(Icons.switch_account_rounded),
+            tooltip: 'Switch Account',
+            icon: Container(
+              padding: const EdgeInsets.all(7.5),
+              decoration: BoxDecoration(
+                color: AppTheme.cardElevated,
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: const Icon(
+                Icons.switch_account_rounded,
+                size: 18,
+                color: AppTheme.textPrimary,
+              ),
+            ),
             onSelected: (userId) {
               setState(() => _selectedIndex = 0);
               controller.switchActiveAccount(userId);
@@ -94,8 +129,9 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
                 child: Text(
                   'REGISTERED ACCOUNTS',
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 10.5,
                     fontWeight: FontWeight.w800,
+                    letterSpacing: 0.7,
                     color: AppTheme.primaryBlue,
                   ),
                 ),
@@ -125,15 +161,16 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
                                     ? FontWeight.w800
                                     : FontWeight.w600,
                                 fontSize: 13,
+                                color: AppTheme.textPrimary,
                               ),
                             ),
                             Text(
                               u.role == UserRole.student
-                                  ? '${u.role.label} • ID: ${u.studentIdNumber ?? "N/A"} • Strikes: ${u.strikeCount}/3'
+                                  ? '${u.role.label} • ID: ${u.studentIdNumber ?? "None"} • Strikes: ${u.strikeCount}/3'
                                   : u.role.label,
                               style: const TextStyle(
                                 fontSize: 11,
-                                color: Color(0xFF64748B),
+                                color: AppTheme.textSecondary,
                               ),
                             ),
                           ],
@@ -152,7 +189,18 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
               setState(() => _selectedIndex = 0);
               controller.signOut();
             },
-            icon: const Icon(Icons.logout_rounded),
+            icon: Container(
+              padding: const EdgeInsets.all(7.5),
+              decoration: BoxDecoration(
+                color: AppTheme.reservedBg,
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: const Icon(
+                Icons.logout_rounded,
+                size: 18,
+                color: AppTheme.reservedRed,
+              ),
+            ),
           ),
           const SizedBox(width: 6),
         ],
@@ -161,37 +209,61 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
         index: safeIndex,
         children: navItems.map((item) => item.page).toList(),
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: safeIndex,
-        onDestinationSelected: (idx) {
-          ScaffoldMessenger.of(context).clearSnackBars();
-          setState(() => _selectedIndex = idx);
-        },
-        destinations: navItems
-            .map(
-              (item) => NavigationDestination(
-                icon: Badge(
-                  isLabelVisible: item.badgeCount > 0,
-                  label: Text('${item.badgeCount}'),
-                  child: Icon(item.icon),
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: const Border(top: BorderSide(color: AppTheme.borderSubtle)),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF0F172A).withValues(alpha: 0.05),
+              blurRadius: 16,
+              offset: const Offset(0, -4),
+            ),
+          ],
+        ),
+        child: NavigationBar(
+          height: isPhone ? 64 : 68,
+          selectedIndex: safeIndex,
+          onDestinationSelected: (idx) {
+            ScaffoldMessenger.of(context).clearSnackBars();
+            setState(() => _selectedIndex = idx);
+          },
+          destinations: navItems
+              .map(
+                (item) => NavigationDestination(
+                  icon: Badge(
+                    isLabelVisible: item.badgeCount > 0,
+                    backgroundColor: AppTheme.reservedRed,
+                    label: Text('${item.badgeCount}'),
+                    child: Icon(item.icon),
+                  ),
+                  selectedIcon: Badge(
+                    isLabelVisible: item.badgeCount > 0,
+                    backgroundColor: AppTheme.reservedRed,
+                    label: Text('${item.badgeCount}'),
+                    child: Icon(item.selectedIcon, color: roleAccent),
+                  ),
+                  label: item.label,
                 ),
-                selectedIcon: Badge(
-                  isLabelVisible: item.badgeCount > 0,
-                  label: Text('${item.badgeCount}'),
-                  child: Icon(item.selectedIcon, color: AppTheme.primaryBlue),
-                ),
-                label: item.label,
-              ),
-            )
-            .toList(),
+              )
+              .toList(),
+        ),
       ),
     );
   }
 
-  List<_RoleNavItem> _buildNavItemsForRole(
-    UserRole role,
-    LabSlotState state,
-  ) {
+  String _shortRoleLabel(UserRole role) {
+    switch (role) {
+      case UserRole.student:
+        return 'Student';
+      case UserRole.custodian:
+        return 'Custodian';
+      case UserRole.admin:
+        return 'Admin';
+    }
+  }
+
+  List<_RoleNavItem> _buildNavItemsForRole(UserRole role, LabSlotState state) {
     switch (role) {
       case UserRole.student:
         final hasActivePass = state.activeBookingForCurrentUser != null;
@@ -233,8 +305,8 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
         return [
           _RoleNavItem(
             label: 'Check-In',
-            icon: Icons.badge_outlined,
-            selectedIcon: Icons.badge_rounded,
+            icon: Icons.qr_code_scanner_outlined,
+            selectedIcon: Icons.qr_code_scanner_rounded,
             badgeCount: pendingQueueCount,
             page: const CustodianDeskTab(),
           ),
@@ -261,8 +333,8 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
         return [
           const _RoleNavItem(
             label: 'Lab Inventory',
-            icon: Icons.devices_outlined,
-            selectedIcon: Icons.devices_rounded,
+            icon: Icons.dns_outlined,
+            selectedIcon: Icons.dns_rounded,
             page: AdminInventoryTab(),
           ),
           _RoleNavItem(
@@ -273,7 +345,7 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
             page: const AdminRolesAndStrikesTab(),
           ),
           const _RoleNavItem(
-            label: 'CHED Reports',
+            label: 'Reports',
             icon: Icons.analytics_outlined,
             selectedIcon: Icons.analytics_rounded,
             page: AdminAccreditationReportsTab(),
@@ -287,7 +359,7 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
       case UserRole.student:
         return AppTheme.primaryBlue;
       case UserRole.custodian:
-        return AppTheme.availableGreen;
+        return AppTheme.accentTeal;
       case UserRole.admin:
         return AppTheme.primaryIndigo;
     }
