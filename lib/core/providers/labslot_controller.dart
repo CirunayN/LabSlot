@@ -586,8 +586,7 @@ class LabSlotController extends Notifier<LabSlotState> {
           password: password,
           data: {
             'full_name': cleanName,
-            if (effectiveStudentId != null)
-              'student_id_number': effectiveStudentId,
+            'student_id_number': ?effectiveStudentId,
             'course_department': cleanDept,
             'role': role.dbValue,
           },
