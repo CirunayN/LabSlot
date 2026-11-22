@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:math';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../config/supabase_config.dart';
 import '../models/labslot_models.dart';
 
@@ -141,12 +144,20 @@ class LabSlotController extends Notifier<LabSlotState> {
 
   // Used strictly when running offline unit/widget tests without Supabase
   final Map<String, String> _offlinePasswords = {};
-  int _idSeq = 0;
+  final Random _rng = Random();
   RealtimeChannel? _realtimeChannel;
   Timer? _syncDebounce;
 
-  String _nextId(String prefix) =>
-      '$prefix-${DateTime.now().microsecondsSinceEpoch}-${++_idSeq}';
+  String _nextId(String _) {
+    final bytes = List<int>.generate(16, (_) => _rng.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    String hex(int start, int end) => bytes
+        .sublist(start, end)
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+    return '${hex(0, 4)}-${hex(4, 6)}-${hex(6, 8)}-${hex(8, 10)}-${hex(10, 16)}';
+  }
 
   @override
   LabSlotState build() {
@@ -308,21 +319,27 @@ class LabSlotController extends Notifier<LabSlotState> {
             .limit(100),
       ]);
 
-      final loadedUsers =
-          (results[0] as List).map((m) => UserProfile.fromMap(m)).toList();
-      final loadedRooms =
-          (results[1] as List).map((m) => LabRoom.fromMap(m)).toList();
-      final loadedStations =
-          (results[2] as List).map((m) => PcStation.fromMap(m)).toList();
-      final loadedBookings =
-          (results[3] as List).map((m) => Booking.fromMap(m)).toList();
+      final loadedUsers = (results[0] as List)
+          .map((m) => UserProfile.fromMap(m))
+          .toList();
+      final loadedRooms = (results[1] as List)
+          .map((m) => LabRoom.fromMap(m))
+          .toList();
+      final loadedStations = (results[2] as List)
+          .map((m) => PcStation.fromMap(m))
+          .toList();
+      final loadedBookings = (results[3] as List)
+          .map((m) => Booking.fromMap(m))
+          .toList();
       final loadedTickets = (results[4] as List)
           .map((m) => MaintenanceTicket.fromMap(m))
           .toList();
-      final loadedChats =
-          (results[5] as List).map((m) => ChatMessage.fromMap(m)).toList();
-      final loadedAudits =
-          (results[6] as List).map((m) => AuditLog.fromMap(m)).toList();
+      final loadedChats = (results[5] as List)
+          .map((m) => ChatMessage.fromMap(m))
+          .toList();
+      final loadedAudits = (results[6] as List)
+          .map((m) => AuditLog.fromMap(m))
+          .toList();
 
       final currentId = state.currentUser?.id;
       UserProfile? updatedCurrent = state.currentUser;
@@ -387,18 +404,27 @@ class LabSlotController extends Notifier<LabSlotState> {
       final client = SupabaseConfig.clientOrNull!;
       try {
         if (isSixDigitId) {
-          final profileById = await client
-              .from('profiles')
-              .select('email')
-              .eq('student_id_number', trimmedInput)
-              .maybeSingle();
-          if (profileById == null ||
-              (profileById['email']?.toString().isEmpty ?? true)) {
+          String? lookedUpEmail;
+          try {
+            final rpcRes = await client.rpc(
+              'resolve_student_email_by_id',
+              params: {'p_student_id': trimmedInput},
+            );
+            lookedUpEmail = rpcRes?.toString().trim();
+          } catch (_) {
+            final profileById = await client
+                .from('profiles')
+                .select('email')
+                .eq('student_id_number', trimmedInput)
+                .maybeSingle();
+            lookedUpEmail = profileById?['email']?.toString().trim();
+          }
+          if (lookedUpEmail == null || lookedUpEmail.isEmpty) {
             return ActionResult.err(
               'No student account found with Student ID "$trimmedInput".',
             );
           }
-          resolvedEmail = profileById['email'].toString().trim().toLowerCase();
+          resolvedEmail = lookedUpEmail.toLowerCase();
         }
 
         final res = await client.auth.signInWithPassword(
@@ -420,16 +446,17 @@ class LabSlotController extends Notifier<LabSlotState> {
           profile = UserProfile.fromMap(profileMap);
         } else {
           final meta = res.user!.userMetadata ?? const <String, dynamic>{};
-          final metaRole =
-              UserRole.fromString(meta['role']?.toString() ?? 'student');
+          final metaRole = UserRole.fromString(
+            meta['role']?.toString() ?? 'student',
+          );
           profile = UserProfile(
             id: res.user!.id,
             studentIdNumber: metaRole == UserRole.student
                 ? meta['student_id_number']?.toString()
                 : null,
             email: resolvedEmail,
-            fullName: meta['full_name']?.toString() ??
-                resolvedEmail.split('@').first,
+            fullName:
+                meta['full_name']?.toString() ?? resolvedEmail.split('@').first,
             role: metaRole,
             courseDepartment:
                 meta['course_department']?.toString() ?? 'Campus Department',
@@ -446,6 +473,11 @@ class LabSlotController extends Notifier<LabSlotState> {
         await syncFromSupabase();
         return ActionResult.ok('Welcome back, ${profile.fullName}!');
       } on AuthException catch (e) {
+        if (e.message.toLowerCase().contains('email not confirmed')) {
+          return const ActionResult.err(
+            'Email not confirmed yet. Check your inbox for the verification link, or disable "Confirm email" in Supabase Auth settings.',
+          );
+        }
         return ActionResult.err(e.message);
       } catch (e) {
         return ActionResult.err('Login failed: $e');
@@ -484,7 +516,7 @@ class LabSlotController extends Notifier<LabSlotState> {
     required String fullName,
     String? studentIdNumber,
     required String courseDepartment,
-    required UserRole role,
+    UserRole role = UserRole.student,
   }) async {
     final cleanEmail = email.trim().toLowerCase();
     final cleanName = fullName.trim();
@@ -492,7 +524,7 @@ class LabSlotController extends Notifier<LabSlotState> {
 
     if (cleanName.isEmpty || cleanEmail.isEmpty || !cleanEmail.contains('@')) {
       return const ActionResult.err(
-        'Please enter a valid full name and campus email address.',
+        'Please enter a valid full name and email address.',
       );
     }
     if (password.length < 6) {
@@ -501,21 +533,24 @@ class LabSlotController extends Notifier<LabSlotState> {
       );
     }
 
-    if (role == UserRole.student) {
-      if (cleanIdNum == null || !_sixDigitStudentIdRegex.hasMatch(cleanIdNum)) {
+    final hasStudentId = cleanIdNum != null && cleanIdNum.isNotEmpty;
+    if (role == UserRole.student && hasStudentId) {
+      if (!_sixDigitStudentIdRegex.hasMatch(cleanIdNum)) {
         return const ActionResult.err(
-          'Student ID must be exactly 6 numeric digits (e.g., 123456).',
+          'Student ID must be exactly 6 numeric digits (e.g., 123456) or left blank.',
         );
       }
     }
 
-    final effectiveStudentId = role == UserRole.student ? cleanIdNum : null;
+    final effectiveStudentId = (role == UserRole.student && hasStudentId)
+        ? cleanIdNum
+        : null;
     final cleanDept = courseDepartment.trim().isEmpty
         ? (role == UserRole.student
-            ? 'BS Information Technology'
-            : role == UserRole.custodian
-                ? 'Campus Laboratory Services'
-                : 'ITS Administration')
+              ? 'BS Information Technology'
+              : role == UserRole.custodian
+              ? 'Campus Laboratory Services'
+              : 'ITS Administration')
         : courseDepartment.trim();
 
     String newUserId = _nextId('usr');
@@ -524,12 +559,22 @@ class LabSlotController extends Notifier<LabSlotState> {
       final client = SupabaseConfig.clientOrNull!;
       try {
         if (effectiveStudentId != null) {
-          final existingId = await client
-              .from('profiles')
-              .select('id')
-              .eq('student_id_number', effectiveStudentId)
-              .maybeSingle();
-          if (existingId != null) {
+          String? existingEmail;
+          try {
+            final rpcRes = await client.rpc(
+              'resolve_student_email_by_id',
+              params: {'p_student_id': effectiveStudentId},
+            );
+            existingEmail = rpcRes?.toString().trim();
+          } catch (_) {
+            final existingId = await client
+                .from('profiles')
+                .select('id')
+                .eq('student_id_number', effectiveStudentId)
+                .maybeSingle();
+            existingEmail = existingId?['id']?.toString();
+          }
+          if (existingEmail != null && existingEmail.isNotEmpty) {
             return ActionResult.err(
               'Student ID "$effectiveStudentId" is already registered.',
             );
@@ -541,7 +586,8 @@ class LabSlotController extends Notifier<LabSlotState> {
           password: password,
           data: {
             'full_name': cleanName,
-            'student_id_number': ?effectiveStudentId,
+            if (effectiveStudentId != null)
+              'student_id_number': effectiveStudentId,
             'course_department': cleanDept,
             'role': role.dbValue,
           },
@@ -551,18 +597,49 @@ class LabSlotController extends Notifier<LabSlotState> {
             'Could not complete registration. Please check your details.',
           );
         }
+        // When Confirm Email is enabled, Supabase returns an empty identities list
+        // for already-registered emails instead of throwing an error.
+        if (authRes.session == null &&
+            authRes.user!.identities != null &&
+            authRes.user!.identities!.isEmpty) {
+          return ActionResult.err(
+            'Email "$cleanEmail" is already registered. Please sign in or check your email.',
+          );
+        }
+
         newUserId = authRes.user!.id;
 
-        final newProfile = UserProfile(
-          id: newUserId,
-          studentIdNumber: effectiveStudentId,
-          email: cleanEmail,
-          fullName: cleanName,
-          role: role,
-          courseDepartment: cleanDept,
-        );
+        // If Confirm Email is ON in Supabase Auth, session is null until verified.
+        // The database trigger `handle_new_user` has already created the profile row;
+        // calling client.from('profiles').upsert(...) as anon would trigger RLS 42501.
+        if (authRes.session == null) {
+          return ActionResult.ok(
+            'Account created for $cleanName! Please check $cleanEmail and confirm your email before signing in.',
+          );
+        }
 
-        await client.from('profiles').upsert(newProfile.toMap());
+        // Fetch profile auto-provisioned by `on_auth_user_created` trigger;
+        // only insert from client if trigger row is absent.
+        final existingProfileMap = await client
+            .from('profiles')
+            .select()
+            .eq('id', newUserId)
+            .maybeSingle();
+
+        final UserProfile newProfile;
+        if (existingProfileMap != null) {
+          newProfile = UserProfile.fromMap(existingProfileMap);
+        } else {
+          newProfile = UserProfile(
+            id: newUserId,
+            studentIdNumber: effectiveStudentId,
+            email: cleanEmail,
+            fullName: cleanName,
+            role: role,
+            courseDepartment: cleanDept,
+          );
+          await client.from('profiles').insert(newProfile.toMap());
+        }
 
         state = state.copyWith(
           users: [
@@ -573,7 +650,8 @@ class LabSlotController extends Notifier<LabSlotState> {
         );
         _recordAuditLog(
           action: 'USER_REGISTERED',
-          details: 'Registered ${newProfile.fullName} (${newProfile.role.label})',
+          details:
+              'Registered ${newProfile.fullName} (${newProfile.role.label})',
           explicitActor: newProfile,
         );
         await syncFromSupabase();
@@ -581,6 +659,11 @@ class LabSlotController extends Notifier<LabSlotState> {
           'Account created for ${newProfile.fullName} (${newProfile.role.label}).',
         );
       } on AuthException catch (e) {
+        if (e.message.toLowerCase().contains('email not confirmed')) {
+          return const ActionResult.err(
+            'Email not confirmed yet. Check your inbox for the verification link, or disable "Confirm email" in Supabase Auth settings.',
+          );
+        }
         return ActionResult.err(e.message);
       } catch (e) {
         return ActionResult.err('Registration failed: $e');
@@ -723,9 +806,11 @@ class LabSlotController extends Notifier<LabSlotState> {
     }
 
     final now = DateTime.now();
-    final codeSuffix =
-        (1000 + now.microsecondsSinceEpoch % 8999).toString().padLeft(4, '0');
-    final qrCode = 'LS-$codeSuffix-${station.stationNumber.replaceAll('-', '')}';
+    final codeSuffix = (1000 + now.microsecondsSinceEpoch % 8999)
+        .toString()
+        .padLeft(4, '0');
+    final qrCode =
+        'LS-$codeSuffix-${station.stationNumber.replaceAll('-', '')}';
 
     final newBooking = Booking(
       id: _nextId('bk'),
@@ -746,8 +831,7 @@ class LabSlotController extends Notifier<LabSlotState> {
     );
 
     final updatedStations = List<PcStation>.from(state.stations);
-    updatedStations[stationIndex] =
-        station.copyWith(status: PcStatus.reserved);
+    updatedStations[stationIndex] = station.copyWith(status: PcStatus.reserved);
 
     state = state.copyWith(
       stations: updatedStations,
@@ -799,8 +883,9 @@ class LabSlotController extends Notifier<LabSlotState> {
     );
 
     final updatedBooking = updatedBookings[idx];
-    final targetStation =
-        updatedStations.where((s) => s.id == booking.stationId);
+    final targetStation = updatedStations.where(
+      (s) => s.id == booking.stationId,
+    );
     _syncToCloud((client) async {
       await client.from('bookings').upsert(updatedBooking.toMap());
       if (targetStation.isNotEmpty) {
@@ -865,8 +950,9 @@ class LabSlotController extends Notifier<LabSlotState> {
     );
 
     final expiredBooking = updatedBookings[idx];
-    final releasedStation =
-        updatedStations.where((s) => s.id == booking.stationId);
+    final releasedStation = updatedStations.where(
+      (s) => s.id == booking.stationId,
+    );
     final penalizedUser = updatedUsers.where((u) => u.id == booking.studentId);
     _syncToCloud((client) async {
       await client.from('bookings').upsert(expiredBooking.toMap());
@@ -1013,11 +1099,11 @@ class LabSlotController extends Notifier<LabSlotState> {
             orElse: () => state.selectedRoom ?? state.rooms.first,
           )
         : (activeBooking != null
-            ? state.rooms.firstWhere(
-                (r) => r.id == activeBooking.roomId,
-                orElse: () => state.rooms.first,
-              )
-            : (state.selectedRoom ?? state.rooms.first));
+              ? state.rooms.firstWhere(
+                  (r) => r.id == activeBooking.roomId,
+                  orElse: () => state.rooms.first,
+                )
+              : (state.selectedRoom ?? state.rooms.first));
 
     final studentProfile = targetStudentId != null
         ? state.users.firstWhere(
@@ -1026,9 +1112,8 @@ class LabSlotController extends Notifier<LabSlotState> {
           )
         : sender;
 
-    final stationNum = targetStationNumber ??
-        activeBooking?.stationNumber ??
-        'Desk Inquiry';
+    final stationNum =
+        targetStationNumber ?? activeBooking?.stationNumber ?? 'Desk Inquiry';
 
     final msg = ChatMessage(
       id: _nextId('msg'),
@@ -1084,19 +1169,9 @@ class LabSlotController extends Notifier<LabSlotState> {
   }
 
   // ===========================================================================
-  // CUSTODIAN USE CASE 6: Process Student Check-In and ID Escrow
+  // CUSTODIAN USE CASE 6: Process Student Check-In
   // ===========================================================================
-  ActionResult processStudentCheckIn({
-    required String bookingId,
-    required String idBinLocation,
-  }) {
-    final bin = idBinLocation.trim();
-    if (bin.isEmpty) {
-      return const ActionResult.err(
-        'Validation failed: Please assign a physical school ID tray bin (e.g., Bin-14).',
-      );
-    }
-
+  ActionResult processStudentCheckIn({required String bookingId}) {
     final idx = state.bookings.indexWhere((b) => b.id == bookingId);
     if (idx == -1) {
       return const ActionResult.err('Reservation record not found.');
@@ -1118,8 +1193,9 @@ class LabSlotController extends Notifier<LabSlotState> {
     }
 
     // Verify target PC is not under maintenance
-    final stationIdx =
-        state.stations.indexWhere((s) => s.id == booking.stationId);
+    final stationIdx = state.stations.indexWhere(
+      (s) => s.id == booking.stationId,
+    );
     if (stationIdx != -1 && state.stations[stationIdx].isDefective) {
       return ActionResult.err(
         'Check-in blocked: ${booking.stationNumber} is flagged Under Maintenance. Please assign an alternative working PC.',
@@ -1130,14 +1206,13 @@ class LabSlotController extends Notifier<LabSlotState> {
     updatedBookings[idx] = booking.copyWith(
       status: BookingStatus.checkedIn,
       checkInTime: DateTime.now(),
-      idHeld: true,
-      idBinLocation: bin,
     );
 
     final updatedStations = List<PcStation>.from(state.stations);
     if (stationIdx != -1) {
-      updatedStations[stationIdx] =
-          updatedStations[stationIdx].copyWith(status: PcStatus.occupied);
+      updatedStations[stationIdx] = updatedStations[stationIdx].copyWith(
+        status: PcStatus.occupied,
+      );
     }
 
     state = state.copyWith(
@@ -1156,12 +1231,11 @@ class LabSlotController extends Notifier<LabSlotState> {
     });
     _recordAuditLog(
       action: 'STUDENT_CHECK_IN',
-      details:
-          'Checked in ${booking.studentName} at ${booking.stationNumber} (ID held in $bin)',
+      details: 'Checked in ${booking.studentName} at ${booking.stationNumber}',
     );
 
     return ActionResult.ok(
-      'Checked in ${booking.studentName} at ${booking.stationNumber}. Physical ID stored in $bin.',
+      'Checked in ${booking.studentName} at ${booking.stationNumber}.',
     );
   }
 
@@ -1175,15 +1249,15 @@ class LabSlotController extends Notifier<LabSlotState> {
     }
     final booking = state.bookings[idx];
     if (booking.status != BookingStatus.checkedIn) {
-      return const ActionResult.err('Only Checked-In sessions can be checked out.');
+      return const ActionResult.err(
+        'Only Checked-In sessions can be checked out.',
+      );
     }
 
-    final returnedBin = booking.idBinLocation ?? 'Tray Vault';
     final updatedBookings = List<Booking>.from(state.bookings);
     updatedBookings[idx] = booking.copyWith(
       status: BookingStatus.completed,
       checkOutTime: DateTime.now(),
-      idHeld: false,
     );
 
     final updatedStations = state.stations.map((s) {
@@ -1201,8 +1275,9 @@ class LabSlotController extends Notifier<LabSlotState> {
     );
 
     final completedBooking = updatedBookings[idx];
-    final freedStation =
-        updatedStations.where((s) => s.id == booking.stationId);
+    final freedStation = updatedStations.where(
+      (s) => s.id == booking.stationId,
+    );
     _syncToCloud((client) async {
       await client.from('bookings').upsert(completedBooking.toMap());
       if (freedStation.isNotEmpty) {
@@ -1212,11 +1287,11 @@ class LabSlotController extends Notifier<LabSlotState> {
     _recordAuditLog(
       action: 'STUDENT_CHECK_OUT',
       details:
-          'Checked out ${booking.studentName} from ${booking.stationNumber} (Returned ID from $returnedBin)',
+          'Checked out ${booking.studentName} from ${booking.stationNumber}',
     );
 
     return ActionResult.ok(
-      'Checked out ${booking.studentName}. Returned physical ID from $returnedBin and restored ${booking.stationNumber} to Available.',
+      'Checked out ${booking.studentName} and restored ${booking.stationNumber} to Available.',
     );
   }
 
@@ -1325,8 +1400,7 @@ class LabSlotController extends Notifier<LabSlotState> {
       return const ActionResult.err('Maintenance ticket not found.');
     }
     final ticket = state.maintenanceTickets[idx];
-    final resolverName =
-        state.currentUser?.fullName ?? 'Laboratory Custodian';
+    final resolverName = state.currentUser?.fullName ?? 'Laboratory Custodian';
 
     final updatedTickets = List<MaintenanceTicket>.from(
       state.maintenanceTickets,
@@ -1363,8 +1437,9 @@ class LabSlotController extends Notifier<LabSlotState> {
     );
 
     final resolvedTicket = updatedTickets[idx];
-    final restoredStation =
-        updatedStations.where((s) => s.id == ticket.stationId);
+    final restoredStation = updatedStations.where(
+      (s) => s.id == ticket.stationId,
+    );
     _syncToCloud((client) async {
       await client.from('maintenance_tickets').upsert(resolvedTicket.toMap());
       if (restoredStation.isNotEmpty) {
@@ -1421,7 +1496,7 @@ class LabSlotController extends Notifier<LabSlotState> {
     final newStations = <PcStation>[
       for (int i = 1; i <= initialStationsCount; i++)
         PcStation(
-          id: '$newRoomId-pc-$i',
+          id: _nextId('pc'),
           roomId: newRoomId,
           stationNumber: 'PC-${i.toString().padLeft(2, '0')}',
           status: PcStatus.available,
@@ -1432,8 +1507,9 @@ class LabSlotController extends Notifier<LabSlotState> {
     state = state.copyWith(
       rooms: [...state.rooms, newRoom],
       stations: [...state.stations, ...newStations],
-      selectedRoomId:
-          state.selectedRoomId.isEmpty ? newRoomId : state.selectedRoomId,
+      selectedRoomId: state.selectedRoomId.isEmpty
+          ? newRoomId
+          : state.selectedRoomId,
     );
 
     _syncToCloud((client) async {
@@ -1444,7 +1520,8 @@ class LabSlotController extends Notifier<LabSlotState> {
     });
     _recordAuditLog(
       action: 'ROOM_CREATED',
-      details: 'Created $cleanCode (${newRoom.name}) with $initialStationsCount stations',
+      details:
+          'Created $cleanCode (${newRoom.name}) with $initialStationsCount stations',
     );
 
     return ActionResult.ok(
@@ -1476,9 +1553,7 @@ class LabSlotController extends Notifier<LabSlotState> {
     }
 
     final existingIdx = state.stations.indexWhere(
-      (s) =>
-          s.roomId == roomId &&
-          s.stationNumber.toUpperCase() == cleanNumber,
+      (s) => s.roomId == roomId && s.stationNumber.toUpperCase() == cleanNumber,
     );
 
     final updatedStations = List<PcStation>.from(state.stations);
@@ -1513,8 +1588,9 @@ class LabSlotController extends Notifier<LabSlotState> {
       updatedStations.add(newStation);
 
       // Keep lab_rooms.totalCapacity synced with actual station count
-      final roomStationsCount =
-          updatedStations.where((s) => s.roomId == roomId).length;
+      final roomStationsCount = updatedStations
+          .where((s) => s.roomId == roomId)
+          .length;
       LabRoom? updatedRoom;
       final updatedRooms = state.rooms.map((r) {
         if (r.id == roomId) {
@@ -1553,13 +1629,11 @@ class LabSlotController extends Notifier<LabSlotState> {
     );
 
     final current = state.currentUser;
-    final updatedCurrent =
-        current != null && current.id == userId ? updatedUsers[idx] : current;
+    final updatedCurrent = current != null && current.id == userId
+        ? updatedUsers[idx]
+        : current;
 
-    state = state.copyWith(
-      users: updatedUsers,
-      currentUser: updatedCurrent,
-    );
+    state = state.copyWith(users: updatedUsers, currentUser: updatedCurrent);
     final targetUser = updatedUsers[idx];
     _syncToCloud((client) async {
       await client.from('profiles').upsert(targetUser.toMap());
@@ -1586,13 +1660,11 @@ class LabSlotController extends Notifier<LabSlotState> {
     );
 
     final current = state.currentUser;
-    final updatedCurrent =
-        current != null && current.id == userId ? updatedUsers[idx] : current;
+    final updatedCurrent = current != null && current.id == userId
+        ? updatedUsers[idx]
+        : current;
 
-    state = state.copyWith(
-      users: updatedUsers,
-      currentUser: updatedCurrent,
-    );
+    state = state.copyWith(users: updatedUsers, currentUser: updatedCurrent);
     final targetUser = updatedUsers[idx];
     _syncToCloud((client) async {
       await client.from('profiles').upsert(targetUser.toMap());
@@ -1617,10 +1689,19 @@ class LabSlotController extends Notifier<LabSlotState> {
     required DateTime startDate,
     required DateTime endDate,
   }) {
-    final normalizedStart =
-        DateTime(startDate.year, startDate.month, startDate.day);
-    final normalizedEnd =
-        DateTime(endDate.year, endDate.month, endDate.day, 23, 59, 59);
+    final normalizedStart = DateTime(
+      startDate.year,
+      startDate.month,
+      startDate.day,
+    );
+    final normalizedEnd = DateTime(
+      endDate.year,
+      endDate.month,
+      endDate.day,
+      23,
+      59,
+      59,
+    );
 
     if (normalizedStart.isAfter(normalizedEnd)) {
       throw ArgumentError(
@@ -1635,7 +1716,8 @@ class LabSlotController extends Notifier<LabSlotState> {
     final relevantBookings = state.bookings.where((b) {
       final matchesRoom =
           roomId == null || roomId == 'ALL' || b.roomId == roomId;
-      final inRange = !b.scheduledStart.isBefore(normalizedStart) &&
+      final inRange =
+          !b.scheduledStart.isBefore(normalizedStart) &&
           !b.scheduledStart.isAfter(normalizedEnd);
       return matchesRoom && inRange;
     }).toList();
@@ -1643,7 +1725,8 @@ class LabSlotController extends Notifier<LabSlotState> {
     final relevantTickets = state.maintenanceTickets.where((t) {
       final matchesRoom =
           roomId == null || roomId == 'ALL' || t.roomId == roomId;
-      final inRange = !t.createdAt.isBefore(normalizedStart) &&
+      final inRange =
+          !t.createdAt.isBefore(normalizedStart) &&
           !t.createdAt.isAfter(normalizedEnd);
       return matchesRoom && inRange;
     }).toList();
@@ -1652,9 +1735,7 @@ class LabSlotController extends Notifier<LabSlotState> {
     int seatedHours = 0;
     int noShows = 0;
     final softwareDemand = <String, int>{};
-    final roomBreakdown = <String, int>{
-      for (final r in targetRooms) r.code: 0,
-    };
+    final roomBreakdown = <String, int>{for (final r in targetRooms) r.code: 0};
 
     for (final b in relevantBookings) {
       if (b.status == BookingStatus.completed ||
@@ -1675,23 +1756,23 @@ class LabSlotController extends Notifier<LabSlotState> {
     }
 
     final daysCount =
-        (DateTime(endDate.year, endDate.month, endDate.day)
-                .difference(normalizedStart)
-                .inDays +
-            1)
+        (DateTime(
+                  endDate.year,
+                  endDate.month,
+                  endDate.day,
+                ).difference(normalizedStart).inDays +
+                1)
             .clamp(1, 3650);
     final totalStationsCount = targetRooms.fold<int>(
       0,
-      (sum, r) =>
-          sum + state.stations.where((s) => s.roomId == r.id).length,
+      (sum, r) => sum + state.stations.where((s) => s.roomId == r.id).length,
     );
     final availableRoomHours = totalStationsCount * 8 * daysCount;
     final utilizationPercent = availableRoomHours == 0
         ? 0.0
         : ((seatedHours / availableRoomHours) * 100).clamp(0.0, 100.0);
 
-    final resolvedTickets =
-        relevantTickets.where((t) => t.isResolved).toList();
+    final resolvedTickets = relevantTickets.where((t) => t.isResolved).toList();
     double avgRepairHours = 0.0;
     if (resolvedTickets.isNotEmpty) {
       final totalMinutes = resolvedTickets.fold<int>(0, (sum, t) {
@@ -1728,7 +1809,7 @@ class LabSlotController extends Notifier<LabSlotState> {
     _recordAuditLog(
       action: 'REPORT_EXPORTED_$format',
       details:
-          'Exported $format compliance report for ${report.scopeTitle} (${report.totalSessionsCompleted} sessions, ${report.totalSeatedHours} hrs)',
+          'Exported $format utilization report for ${report.scopeTitle} (${report.totalSessionsCompleted} sessions, ${report.totalSeatedHours} hrs)',
     );
   }
 }
