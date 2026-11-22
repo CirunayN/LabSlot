@@ -28,165 +28,167 @@ class CustodianRoomsAndMaintenanceTab extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Section 1: Manage Laboratory Room Availability
           const Text(
-            '1. Laboratory Room Availability',
-            style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+            'Laboratory Room Availability',
+            style: TextStyle(
+              fontSize: 16.5,
+              fontWeight: FontWeight.w800,
+              color: AppTheme.textPrimary,
+            ),
           ),
           const SizedBox(height: 4),
           const Text(
             'Switch room state between Open Lab, Class in Session, and Closed. Pending walk-in bookings are automatically cancelled without penalty if a room closes.',
-            style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+            style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
           ),
           const SizedBox(height: 12),
 
           if (state.rooms.isEmpty)
-            const Card(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(
-                  child: Text(
-                    'No laboratory rooms added yet. Ask a System Administrator to create rooms in Lab Inventory.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Color(0xFF64748B)),
-                  ),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(24),
+              decoration: AppTheme.bentoCard(radius: 20),
+              child: const Center(
+                child: Text(
+                  'No laboratory rooms added yet. Ask a System Administrator to create rooms in Lab Inventory.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppTheme.textSecondary),
                 ),
               ),
             )
           else
             for (final room in state.rooms)
-              Card(
-                margin: const EdgeInsets.only(bottom: 10),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Wrap(
-                    spacing: 16,
-                    runSpacing: 12,
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${room.code} - ${room.name}',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 15,
-                            ),
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(16),
+                decoration: AppTheme.bentoCard(radius: 20),
+                child: Wrap(
+                  spacing: 16,
+                  runSpacing: 12,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${room.code} - ${room.name}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15,
+                            color: AppTheme.textPrimary,
                           ),
-                          Text(
-                            '${room.buildingFloor} • Note: ${room.currentSubjectNote}',
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              color: Color(0xFF475569),
-                            ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${room.buildingFloor} • Note: ${room.currentSubjectNote}',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: AppTheme.textSecondary,
                           ),
-                        ],
-                      ),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          if (isPhone)
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                for (final statusOption in RoomStatus.values)
-                                  ChoiceChip(
-                                    label: Text(statusOption.label),
-                                    selected: room.status == statusOption,
-                                    onSelected: (selected) {
-                                      if (!selected) return;
-                                      final note =
-                                          statusOption == RoomStatus.open
-                                              ? 'Open Lab for Vacant Period Coding'
-                                              : statusOption ==
-                                                      RoomStatus.classInSession
-                                                  ? 'Scheduled Lecture in Session'
-                                                  : 'Closed for Scheduled Maintenance';
-                                      final res =
-                                          controller.updateRoomAvailability(
-                                        roomId: room.id,
-                                        newStatus: statusOption,
-                                        subjectNote: note,
-                                      );
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                        SnackBar(content: Text(res.message)),
-                                      );
-                                    },
-                                  ),
-                              ],
-                            )
-                          else
-                            SegmentedButton<RoomStatus>(
-                              segments: const [
-                                ButtonSegment(
-                                  value: RoomStatus.open,
-                                  label: Text(
-                                    'Open Lab',
-                                    style: TextStyle(fontSize: 12),
-                                  ),
-                                  icon: Icon(
-                                    Icons.check_circle_outline,
-                                    size: 16,
-                                  ),
+                        ),
+                      ],
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (isPhone)
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final statusOption in RoomStatus.values)
+                                ChoiceChip(
+                                  label: Text(statusOption.label),
+                                  selected: room.status == statusOption,
+                                  onSelected: (selected) {
+                                    if (!selected) return;
+                                    final note =
+                                        statusOption == RoomStatus.open
+                                            ? 'Open Lab for Vacant Period Coding'
+                                            : statusOption ==
+                                                    RoomStatus.classInSession
+                                                ? 'Scheduled Lecture in Session'
+                                                : 'Closed for Scheduled Maintenance';
+                                    final res =
+                                        controller.updateRoomAvailability(
+                                      roomId: room.id,
+                                      newStatus: statusOption,
+                                      subjectNote: note,
+                                    );
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text(res.message)),
+                                    );
+                                  },
                                 ),
-                                ButtonSegment(
-                                  value: RoomStatus.classInSession,
-                                  label: Text(
-                                    'Class in Session',
-                                    style: TextStyle(fontSize: 12),
-                                  ),
-                                  icon: Icon(Icons.school_outlined, size: 16),
+                            ],
+                          )
+                        else
+                          SegmentedButton<RoomStatus>(
+                            segments: const [
+                              ButtonSegment(
+                                value: RoomStatus.open,
+                                label: Text(
+                                  'Open Lab',
+                                  style: TextStyle(fontSize: 12),
                                 ),
-                                ButtonSegment(
-                                  value: RoomStatus.closed,
-                                  label: Text(
-                                    'Closed',
-                                    style: TextStyle(fontSize: 12),
-                                  ),
-                                  icon: Icon(Icons.lock_outline, size: 16),
+                                icon: Icon(
+                                  Icons.check_circle_outline,
+                                  size: 16,
                                 ),
-                              ],
-                              selected: {room.status},
-                              onSelectionChanged: (selection) {
-                                final chosen = selection.first;
-                                final note = chosen == RoomStatus.open
-                                    ? 'Open Lab for Vacant Period Coding'
-                                    : chosen == RoomStatus.classInSession
-                                        ? 'Scheduled Lecture in Session'
-                                        : 'Closed for Scheduled Maintenance';
-                                final res = controller.updateRoomAvailability(
-                                  roomId: room.id,
-                                  newStatus: chosen,
-                                  subjectNote: note,
-                                );
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text(res.message)),
-                                );
-                              },
-                            ),
-                          OutlinedButton.icon(
-                            key: Key('edit-room-note-${room.id}'),
-                            onPressed: () =>
-                                _showCustomNoteDialog(context, ref, room),
-                            icon: const Icon(Icons.edit_note_rounded, size: 18),
-                            label: const Text('Edit Note'),
+                              ),
+                              ButtonSegment(
+                                value: RoomStatus.classInSession,
+                                label: Text(
+                                  'Class in Session',
+                                  style: TextStyle(fontSize: 12),
+                                ),
+                                icon: Icon(Icons.school_outlined, size: 16),
+                              ),
+                              ButtonSegment(
+                                value: RoomStatus.closed,
+                                label: Text(
+                                  'Closed',
+                                  style: TextStyle(fontSize: 12),
+                                ),
+                                icon: Icon(Icons.lock_outline, size: 16),
+                              ),
+                            ],
+                            selected: {room.status},
+                            onSelectionChanged: (selection) {
+                              final chosen = selection.first;
+                              final note = chosen == RoomStatus.open
+                                  ? 'Open Lab for Vacant Period Coding'
+                                  : chosen == RoomStatus.classInSession
+                                      ? 'Scheduled Lecture in Session'
+                                      : 'Closed for Scheduled Maintenance';
+                              final res = controller.updateRoomAvailability(
+                                roomId: room.id,
+                                newStatus: chosen,
+                                subjectNote: note,
+                              );
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(res.message)),
+                              );
+                            },
                           ),
-                        ],
-                      ),
-                    ],
-                  ),
+                        OutlinedButton.icon(
+                          key: Key('edit-room-note-${room.id}'),
+                          onPressed: () =>
+                              _showCustomNoteDialog(context, ref, room),
+                          icon: const Icon(Icons.edit_note_rounded, size: 18),
+                          label: const Text('Edit Note'),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
 
           const SizedBox(height: 26),
 
-          // Section 2: Maintenance Queue + Direct Flag Defective PC button
           Wrap(
             spacing: 12,
             runSpacing: 10,
@@ -197,16 +199,20 @@ class CustodianRoomsAndMaintenanceTab extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '2. Maintenance Queue (${openTickets.length} Quarantined)',
+                    'Maintenance Queue (${openTickets.length} Quarantined)',
                     style: const TextStyle(
                       fontSize: 16.5,
                       fontWeight: FontWeight.w800,
+                      color: AppTheme.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 4),
                   const Text(
                     'Tracks Last Logged Station User for accountability. Flag faulty units or log repair notes to restore them.',
-                    style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: AppTheme.textSecondary,
+                    ),
                   ),
                 ],
               ),
@@ -214,6 +220,7 @@ class CustodianRoomsAndMaintenanceTab extends ConsumerWidget {
                 key: const Key('custodian-flag-defect-button'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.warningAmber,
+                  foregroundColor: Colors.white,
                 ),
                 onPressed: operationalStations.isEmpty
                     ? null
@@ -231,103 +238,115 @@ class CustodianRoomsAndMaintenanceTab extends ConsumerWidget {
           const SizedBox(height: 12),
 
           if (openTickets.isEmpty)
-            const Card(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(
-                  child: Text(
-                    'All workstations are operational. Zero unresolved maintenance tickets.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Color(0xFF64748B)),
-                  ),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(24),
+              decoration: AppTheme.bentoCard(radius: 20),
+              child: const Center(
+                child: Text(
+                  'All workstations are operational. Zero unresolved maintenance tickets.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppTheme.textSecondary),
                 ),
               ),
             )
           else
             for (final ticket in openTickets)
-              Card(
+              Container(
                 margin: const EdgeInsets.only(bottom: 12),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            '${ticket.roomName} • ${ticket.stationNumber}',
+                padding: const EdgeInsets.all(16),
+                decoration: AppTheme.bentoCard(
+                  borderColor: AppTheme.warningAmber.withValues(alpha: 0.45),
+                  radius: 20,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          '${ticket.roomName} • ${ticket.stationNumber}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppTheme.warningBg,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            ticket.issueCategory,
                             style: const TextStyle(
+                              fontSize: 11,
                               fontWeight: FontWeight.w800,
-                              fontSize: 15,
+                              color: AppTheme.warningAmber,
                             ),
                           ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppTheme.warningBg,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              ticket.issueCategory,
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.warningAmber,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Issue Details: ${ticket.description}',
-                        style: const TextStyle(fontSize: 13.5),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Reported by: ${ticket.reportedByName}  •  Last Logged Station User: ${ticket.lastUserName ?? "N/A"}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF475569),
                         ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Issue Details: ${ticket.description}',
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        color: AppTheme.textPrimary,
                       ),
-                      const SizedBox(height: 12),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: ElevatedButton.icon(
-                          key: Key('resolve-ticket-${ticket.id}'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.availableGreen,
-                          ),
-                          onPressed: () =>
-                              _showResolveDialog(context, ref, ticket),
-                          icon: const Icon(Icons.build_circle_outlined),
-                          label: const Text('Resolve Ticket'),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Reported by: ${ticket.reportedByName}  •  Last Logged Station User: ${ticket.lastUserName ?? "N/A"}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: ElevatedButton.icon(
+                        key: Key('resolve-ticket-${ticket.id}'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.availableGreen,
+                          foregroundColor: Colors.white,
                         ),
+                        onPressed: () =>
+                            _showResolveDialog(context, ref, ticket),
+                        icon: const Icon(Icons.build_circle_outlined),
+                        label: const Text('Resolve Ticket'),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
 
           if (resolvedTickets.isNotEmpty) ...[
-            const SizedBox(height: 18),
+            const SizedBox(height: 20),
             const Text(
               'Recently Resolved Maintenance Logs',
-              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+              style: TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.textPrimary,
+              ),
             ),
             const SizedBox(height: 8),
             for (final t in resolvedTickets)
-              Card(
+              Container(
                 margin: const EdgeInsets.only(bottom: 8),
+                decoration: AppTheme.bentoCard(radius: 18),
                 child: ListTile(
                   leading: const Icon(
                     Icons.check_circle_rounded,
@@ -335,9 +354,18 @@ class CustodianRoomsAndMaintenanceTab extends ConsumerWidget {
                   ),
                   title: Text(
                     '${t.roomName} • ${t.stationNumber} (${t.issueCategory})',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textPrimary,
+                      fontSize: 13.5,
+                    ),
                   ),
                   subtitle: Text(
                     'Repair Note: ${t.repairNotes ?? "Repaired"} • By ${t.resolvedByName ?? "Custodian"}',
+                    style: const TextStyle(
+                      color: AppTheme.textSecondary,
+                      fontSize: 12,
+                    ),
                   ),
                 ),
               ),
@@ -651,7 +679,6 @@ class _CustodianHelpDeskInboxTabState
     final allMessages = state.chatMessages;
     final isPhone = MediaQuery.sizeOf(context).width < 600;
 
-    // Group conversations by studentId (latest message per thread)
     final Map<String, List<ChatMessage>> threadsByStudent = {};
     for (final msg in allMessages) {
       threadsByStudent.putIfAbsent(msg.studentId, () => []).add(msg);
@@ -663,8 +690,9 @@ class _CustodianHelpDeskInboxTabState
         : (studentIds.contains(_selectedStudentId)
             ? _selectedStudentId
             : studentIds.first);
-    final activeThread =
-        activeStudentId != null ? threadsByStudent[activeStudentId]! : <ChatMessage>[];
+    final activeThread = activeStudentId != null
+        ? threadsByStudent[activeStudentId]!
+        : <ChatMessage>[];
     final threadAnchor = activeThread.isNotEmpty ? activeThread.last : null;
     final threadResolved =
         activeThread.isNotEmpty && activeThread.every((m) => m.isResolved);
@@ -674,179 +702,192 @@ class _CustodianHelpDeskInboxTabState
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 860),
-          child: Card(
-            child: Padding(
-              padding: EdgeInsets.all(isPhone ? 14 : 18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 8,
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      const Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Help Desk Inbox',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                            ),
+          child: Container(
+            padding: EdgeInsets.all(isPhone ? 16 : 22),
+            decoration: AppTheme.bentoCard(radius: 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Help Desk Inbox',
+                          style: TextStyle(
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.textPrimary,
                           ),
-                          SizedBox(height: 2),
-                          Text(
-                            'Select a student thread to reply or mark resolved.',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: Color(0xFF64748B),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (activeStudentId != null && !threadResolved)
-                        OutlinedButton.icon(
-                          key: const Key('resolve-chat-thread-button'),
-                          onPressed: () {
-                            final res = ref
-                                .read(labSlotProvider.notifier)
-                                .resolveHelpDeskThread(activeStudentId);
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(res.message)),
-                            );
-                          },
-                          icon: const Icon(
-                            Icons.check_circle_outline,
-                            size: 18,
-                            color: AppTheme.availableGreen,
-                          ),
-                          label: const Text('Mark Resolved'),
                         ),
-                    ],
-                  ),
-                  if (studentIds.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          for (final sid in studentIds) ...[
-                            Builder(
-                              builder: (context) {
-                                final tMsgs = threadsByStudent[sid]!;
-                                final last = tMsgs.last;
-                                final isResolved =
-                                    tMsgs.every((m) => m.isResolved);
-                                return Padding(
-                                  padding: const EdgeInsets.only(right: 8),
-                                  child: ChoiceChip(
-                                    key: Key('chat-thread-chip-$sid'),
-                                    selected: sid == activeStudentId,
-                                    avatar: Icon(
-                                      isResolved
-                                          ? Icons.check_circle
-                                          : Icons.mark_chat_unread_rounded,
-                                      size: 16,
-                                      color: isResolved
-                                          ? AppTheme.availableGreen
-                                          : AppTheme.warningAmber,
-                                    ),
-                                    label: Text(
-                                      '${last.studentName} (${last.stationNumber})',
-                                      style: const TextStyle(fontSize: 12),
-                                    ),
-                                    onSelected: (_) =>
-                                        setState(() => _selectedStudentId = sid),
-                                  ),
-                                );
-                              },
-                            ),
-                          ],
-                        ],
-                      ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Select a student thread to reply or mark resolved.',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                      ],
                     ),
+                    if (activeStudentId != null && !threadResolved)
+                      OutlinedButton.icon(
+                        key: const Key('resolve-chat-thread-button'),
+                        onPressed: () {
+                          final res = ref
+                              .read(labSlotProvider.notifier)
+                              .resolveHelpDeskThread(activeStudentId);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(res.message)),
+                          );
+                        },
+                        icon: const Icon(
+                          Icons.check_circle_outline,
+                          size: 18,
+                          color: AppTheme.availableGreen,
+                        ),
+                        label: const Text('Mark Resolved'),
+                      ),
                   ],
-                  const Divider(height: 22),
-                  Expanded(
-                    child: activeThread.isEmpty
-                        ? const Center(
-                            child: Text(
-                              'No help desk inquiries yet.',
-                              style: TextStyle(color: Color(0xFF64748B)),
-                            ),
-                          )
-                        : ListView.builder(
-                            itemCount: activeThread.length,
-                            itemBuilder: (context, index) {
-                              final msg = activeThread[index];
-                              final isStaff = msg.senderRole != UserRole.student;
-                              return Align(
-                                alignment: isStaff
-                                    ? Alignment.centerRight
-                                    : Alignment.centerLeft,
-                                child: Container(
-                                  margin: const EdgeInsets.only(bottom: 10),
-                                  padding: const EdgeInsets.all(12),
-                                  constraints:
-                                      const BoxConstraints(maxWidth: 520),
-                                  decoration: BoxDecoration(
-                                    color: isStaff
-                                        ? AppTheme.availableBg
-                                        : const Color(0xFFF1F5F9),
-                                    borderRadius: BorderRadius.circular(12),
+                ),
+                if (studentIds.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final sid in studentIds) ...[
+                          Builder(
+                            builder: (context) {
+                              final tMsgs = threadsByStudent[sid]!;
+                              final last = tMsgs.last;
+                              final isResolved =
+                                  tMsgs.every((m) => m.isResolved);
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: ChoiceChip(
+                                  key: Key('chat-thread-chip-$sid'),
+                                  selected: sid == activeStudentId,
+                                  avatar: Icon(
+                                    isResolved
+                                        ? Icons.check_circle
+                                        : Icons.mark_chat_unread_rounded,
+                                    size: 16,
+                                    color: isResolved
+                                        ? AppTheme.availableGreen
+                                        : AppTheme.warningAmber,
                                   ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        '${msg.senderName} • ${msg.roomName} (${msg.stationNumber})',
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
-                                          color: Color(0xFF475569),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(msg.message),
-                                    ],
+                                  label: Text(
+                                    '${last.studentName} (${last.stationNumber})',
+                                    style: const TextStyle(fontSize: 12),
                                   ),
+                                  onSelected: (_) =>
+                                      setState(() => _selectedStudentId = sid),
                                 ),
                               );
                             },
                           ),
-                  ),
-                  if (threadAnchor != null) ...[
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            key: const Key('custodian-chat-reply-field'),
-                            controller: _replyController,
-                            autofillHints: const [],
-                            decoration: InputDecoration(
-                              labelText: 'Help Desk Reply',
-                              hintText:
-                                  'Type your response to ${threadAnchor.studentName} (${threadAnchor.stationNumber})...',
-                            ),
-                            onSubmitted: (_) => _sendReply(threadAnchor),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        ElevatedButton.icon(
-                          key: const Key('custodian-chat-reply-button'),
-                          onPressed: () => _sendReply(threadAnchor),
-                          icon: const Icon(Icons.reply_rounded, size: 18),
-                          label: Text(isPhone ? 'Reply' : 'Send Reply'),
-                        ),
+                        ],
                       ],
                     ),
-                  ],
+                  ),
                 ],
-              ),
+                const Divider(height: 22),
+                Expanded(
+                  child: activeThread.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'No help desk inquiries yet.',
+                            style: TextStyle(color: AppTheme.textSecondary),
+                          ),
+                        )
+                      : ListView.builder(
+                          itemCount: activeThread.length,
+                          itemBuilder: (context, index) {
+                            final msg = activeThread[index];
+                            final isStaff = msg.senderRole != UserRole.student;
+                            return Align(
+                              alignment: isStaff
+                                  ? Alignment.centerRight
+                                  : Alignment.centerLeft,
+                              child: Container(
+                                margin: const EdgeInsets.only(bottom: 10),
+                                padding: const EdgeInsets.all(13),
+                                constraints:
+                                    const BoxConstraints(maxWidth: 520),
+                                decoration: BoxDecoration(
+                                  color: isStaff
+                                      ? AppTheme.availableBg
+                                      : AppTheme.cardElevated,
+                                  borderRadius: BorderRadius.only(
+                                    topLeft: const Radius.circular(16),
+                                    topRight: const Radius.circular(16),
+                                    bottomLeft: Radius.circular(isStaff ? 16 : 4),
+                                    bottomRight:
+                                        Radius.circular(isStaff ? 4 : 16),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '${msg.senderName} • ${msg.roomName} (${msg.stationNumber})',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: isStaff
+                                            ? AppTheme.availableGreen
+                                            : AppTheme.primaryBlue,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      msg.message,
+                                      style: const TextStyle(
+                                        color: AppTheme.textPrimary,
+                                        fontSize: 13.5,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                ),
+                if (threadAnchor != null) ...[
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          key: const Key('custodian-chat-reply-field'),
+                          controller: _replyController,
+                          autofillHints: const [],
+                          decoration: InputDecoration(
+                            labelText: 'Help Desk Reply',
+                            hintText:
+                                'Type your response to ${threadAnchor.studentName} (${threadAnchor.stationNumber})...',
+                          ),
+                          onSubmitted: (_) => _sendReply(threadAnchor),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ElevatedButton.icon(
+                        key: const Key('custodian-chat-reply-button'),
+                        onPressed: () => _sendReply(threadAnchor),
+                        icon: const Icon(Icons.reply_rounded, size: 18),
+                        label: Text(isPhone ? 'Reply' : 'Send Reply'),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
             ),
           ),
         ),
