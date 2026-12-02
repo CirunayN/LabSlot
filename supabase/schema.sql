@@ -231,6 +231,8 @@ CREATE POLICY "Admins manage PC stations inventory" ON public.pc_stations
     FOR INSERT TO authenticated WITH CHECK (public.current_user_role() = 'admin');
 CREATE POLICY "Authenticated users can update PC status on booking/defect" ON public.pc_stations
     FOR UPDATE TO authenticated USING (true);
+CREATE POLICY "Admins can delete PC stations" ON public.pc_stations
+    FOR DELETE TO authenticated USING ((public.current_user_role())::text = 'admin');
 
 -- Bookings
 CREATE POLICY "Bookings readable by authenticated users" ON public.bookings
