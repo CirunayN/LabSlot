@@ -311,25 +311,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 6,
-                      ),
-                      decoration: AppTheme.bentoCard(
-                        radius: 20,
-                        elevated: false,
-                      ),
-                      child: const Text(
-                        AppTheme.activeDesignName,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.primaryBlue,
-                        ),
-                      ),
-                    ),
                   ],
                 ),
               ),
