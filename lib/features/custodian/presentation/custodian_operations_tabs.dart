@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import '../../../core/models/labslot_models.dart';
 import '../../../core/providers/labslot_controller.dart';
 import '../../../core/theme/app_theme.dart';
@@ -380,7 +381,9 @@ class CustodianRoomsAndMaintenanceTab extends ConsumerWidget {
     WidgetRef ref,
     LabRoom room,
   ) {
-    final noteController = TextEditingController();
+    final noteController = TextEditingController(
+      text: room.currentSubjectNote,
+    );
     RoomStatus selectedStatus = room.status;
 
     showDialog(
@@ -835,15 +838,33 @@ class _CustodianHelpDeskInboxTabState
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      '${msg.senderName} • ${msg.roomName} (${msg.stationNumber})',
-                                      style: TextStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: isStaff
-                                            ? AppTheme.availableGreen
-                                            : AppTheme.primaryBlue,
-                                      ),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            '${msg.senderName} • ${msg.roomName} (${msg.stationNumber})',
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: isStaff
+                                                  ? AppTheme.availableGreen
+                                                  : AppTheme.primaryBlue,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          DateFormat('h:mm a').format(
+                                            msg.createdAt,
+                                          ),
+                                          style: const TextStyle(
+                                            fontSize: 10,
+                                            color: AppTheme.textSecondary,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                     const SizedBox(height: 4),
                                     Text(

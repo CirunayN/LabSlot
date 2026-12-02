@@ -16,6 +16,7 @@ class CustodianDeskTab extends ConsumerStatefulWidget {
 class _CustodianDeskTabState extends ConsumerState<CustodianDeskTab> {
   final _searchCodeController = TextEditingController();
   String _searchQuery = '';
+  int _deskSegmentIndex = 0;
 
   @override
   void dispose() {
@@ -23,22 +24,23 @@ class _CustodianDeskTabState extends ConsumerState<CustodianDeskTab> {
     super.dispose();
   }
 
+  bool _matchesQuery(Booking b) {
+    if (_searchQuery.isEmpty) return true;
+    final q = _searchQuery.toLowerCase();
+    return b.qrAuthCode.toLowerCase().contains(q) ||
+        b.studentName.toLowerCase().contains(q) ||
+        b.studentIdNumber.toLowerCase().contains(q) ||
+        b.stationNumber.toLowerCase().contains(q) ||
+        b.roomName.toLowerCase().contains(q);
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(labSlotProvider);
     final timeFormat = DateFormat('h:mm a');
 
-    final pendingList = state.pendingCheckInBookings.where((b) {
-      if (_searchQuery.isEmpty) return true;
-      final q = _searchQuery.toLowerCase();
-      return b.qrAuthCode.toLowerCase().contains(q) ||
-          b.studentName.toLowerCase().contains(q) ||
-          b.studentIdNumber.toLowerCase().contains(q) ||
-          b.stationNumber.toLowerCase().contains(q) ||
-          b.roomName.toLowerCase().contains(q);
-    }).toList();
-
-    final activeList = state.activeCheckedInBookings;
+    final pendingList = state.pendingCheckInBookings.where(_matchesQuery).toList();
+    final activeList = state.activeCheckedInBookings.where(_matchesQuery).toList();
     final isPhone = MediaQuery.sizeOf(context).width < 600;
 
     return SingleChildScrollView(
@@ -58,7 +60,7 @@ class _CustodianDeskTabState extends ConsumerState<CustodianDeskTab> {
                     controller: _searchCodeController,
                     autofillHints: const [],
                     decoration: InputDecoration(
-                      labelText: 'Search Pending Check-In Queue',
+                      labelText: 'Search Counter Queue',
                       hintText: isPhone
                           ? 'QR code, 6-digit ID, name, or PC'
                           : 'Enter QR code, 6-digit student ID (e.g., 556466), name, or PC',
@@ -84,146 +86,171 @@ class _CustodianDeskTabState extends ConsumerState<CustodianDeskTab> {
             ),
           ),
 
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
 
-          // Section 1: Check-In
-          Text(
-            'Check-In Queue (${pendingList.length} Pending)',
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: AppTheme.textPrimary,
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<int>(
+              key: const Key('custodian-desk-segment-toggle'),
+              segments: [
+                ButtonSegment<int>(
+                  value: 0,
+                  icon: const Icon(Icons.qr_code_scanner_rounded, size: 17),
+                  label: Text('Pending (${pendingList.length})'),
+                ),
+                ButtonSegment<int>(
+                  value: 1,
+                  icon: const Icon(Icons.computer_rounded, size: 17),
+                  label: Text('Seated (${activeList.length})'),
+                ),
+              ],
+              selected: {_deskSegmentIndex},
+              onSelectionChanged: (sel) {
+                if (sel.isNotEmpty) {
+                  setState(() => _deskSegmentIndex = sel.first);
+                }
+              },
             ),
           ),
-          const SizedBox(height: 4),
-          const Text(
-            'Inspect student QR Booking Pass within the 10-minute grace period and confirm workstation check-in.',
-            style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
-          ),
-          const SizedBox(height: 12),
 
-          if (pendingList.isEmpty)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(24),
-              decoration: AppTheme.bentoCard(radius: 18),
-              child: const Center(
-                child: Text(
-                  'No pending reservations waiting for counter check-in.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: AppTheme.textSecondary),
-                ),
+          const SizedBox(height: 16),
+
+          if (_deskSegmentIndex == 0) ...[
+            Text(
+              'Check-In Queue (${pendingList.length} Pending)',
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.textPrimary,
               ),
-            )
-          else
-            for (final b in pendingList)
-              _PendingCheckInCard(
-                booking: b,
-                timeFormat: timeFormat,
-                isPhone: isPhone,
-              ),
-
-          const SizedBox(height: 24),
-
-          // Section 2: Check-Out
-          Text(
-            'Active Seated Sessions (${activeList.length} Seated)',
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: AppTheme.textPrimary,
             ),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'End active student workstation sessions and release the PC station back to Available.',
-            style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
-          ),
-          const SizedBox(height: 12),
+            const SizedBox(height: 4),
+            const Text(
+              'Inspect student QR Booking Pass within the 10-minute grace period and confirm workstation check-in.',
+              style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
+            ),
+            const SizedBox(height: 12),
 
-          if (activeList.isEmpty)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(24),
-              decoration: AppTheme.bentoCard(radius: 18),
-              child: const Center(
-                child: Text(
-                  'No active checked-in workstation sessions right now.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: AppTheme.textSecondary),
-                ),
-              ),
-            )
-          else
-            for (final b in activeList)
+            if (pendingList.isEmpty)
               Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(15),
+                width: double.infinity,
+                padding: const EdgeInsets.all(24),
                 decoration: AppTheme.bentoCard(radius: 18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppTheme.reservedBg,
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                child: Text(
-                                  '${b.stationNumber} • OCCUPIED',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 11,
-                                    color: AppTheme.reservedRed,
+                child: const Center(
+                  child: Text(
+                    'No pending reservations waiting for counter check-in.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppTheme.textSecondary),
+                  ),
+                ),
+              )
+            else
+              for (final b in pendingList)
+                _PendingCheckInCard(
+                  booking: b,
+                  timeFormat: timeFormat,
+                  isPhone: isPhone,
+                ),
+          ] else ...[
+            Text(
+              'Active Seated Sessions (${activeList.length} Seated)',
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'End active student workstation sessions and release the PC station back to Available.',
+              style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
+            ),
+            const SizedBox(height: 12),
+
+            if (activeList.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(24),
+                decoration: AppTheme.bentoCard(radius: 18),
+                child: const Center(
+                  child: Text(
+                    'No active checked-in workstation sessions right now.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppTheme.textSecondary),
+                  ),
+                ),
+              )
+            else
+              for (final b in activeList)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(15),
+                  decoration: AppTheme.bentoCard(radius: 18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.reservedBg,
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: Text(
+                                    '${b.stationNumber} • OCCUPIED',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 11,
+                                      color: AppTheme.reservedRed,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                '${b.studentName} (${b.studentIdNumber})',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 14.5,
-                                  color: AppTheme.textPrimary,
+                                const SizedBox(height: 8),
+                                Text(
+                                  '${b.studentName} (${b.studentIdNumber})',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 14.5,
+                                    color: AppTheme.textPrimary,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '${b.roomName} • Slot: ${timeFormat.format(b.scheduledStart)} - ${timeFormat.format(b.scheduledEnd)}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppTheme.textSecondary,
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${b.roomName} • Slot: ${timeFormat.format(b.scheduledStart)} - ${timeFormat.format(b.scheduledEnd)}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppTheme.textSecondary,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
-                        if (!isPhone) ...[
-                          const SizedBox(width: 12),
-                          _buildCheckOutButton(context, b),
+                          if (!isPhone) ...[
+                            const SizedBox(width: 12),
+                            _buildCheckOutButton(context, b),
+                          ],
                         ],
-                      ],
-                    ),
-                    if (isPhone) ...[
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        child: _buildCheckOutButton(context, b),
                       ),
+                      if (isPhone) ...[
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          child: _buildCheckOutButton(context, b),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
+          ],
         ],
       ),
     );
@@ -354,10 +381,7 @@ class _PendingCheckInCard extends ConsumerWidget {
                   ],
                 ),
               ),
-              if (!isPhone) ...[
-                const SizedBox(width: 12),
-                checkInBtn,
-              ],
+              if (!isPhone) ...[const SizedBox(width: 12), checkInBtn],
             ],
           ),
           if (isPhone) ...[
