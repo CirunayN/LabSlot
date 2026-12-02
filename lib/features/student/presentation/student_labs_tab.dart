@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../../core/models/labslot_models.dart';
 import '../../../core/providers/labslot_controller.dart';
@@ -585,13 +586,13 @@ class StudentLabsTab extends ConsumerWidget {
                     gridDelegate: isPhone
                         ? const SliverGridDelegateWithFixedCrossAxisCount(
                             crossAxisCount: 2,
-                            mainAxisExtent: 124,
+                            mainAxisExtent: 136,
                             crossAxisSpacing: 10,
                             mainAxisSpacing: 10,
                           )
                         : const SliverGridDelegateWithMaxCrossAxisExtent(
                             maxCrossAxisExtent: 235,
-                            mainAxisExtent: 146,
+                            mainAxisExtent: 156,
                             crossAxisSpacing: 12,
                             mainAxisSpacing: 12,
                           ),
@@ -881,144 +882,219 @@ class StudentLabsTab extends ConsumerWidget {
                     ),
                     const Divider(height: 24),
                     if (canBook) ...[
-                      const Text(
-                        'Reserve PC Station Slot (1 to 2 Hours)',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 14,
-                          color: AppTheme.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      if (isPhone) ...[
-                        DropdownButtonFormField<int>(
-                          initialValue: selectedDuration,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Slot Duration',
-                          ),
-                          items: const [
-                            DropdownMenuItem(
-                              value: 1,
-                              child: Text('1 Hour Slot'),
-                            ),
-                            DropdownMenuItem(
-                              value: 2,
-                              child: Text('2 Hours Slot (Max)'),
-                            ),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) {
-                              setModalState(() => selectedDuration = v);
-                            }
-                          },
-                        ),
-                        const SizedBox(height: 12),
-                        DropdownButtonFormField<String>(
-                          initialValue: selectedCoursework,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Primary Coursework Tool',
-                          ),
-                          items: [
-                            for (final sw in station.installedSoftware)
-                              DropdownMenuItem(value: sw, child: Text(sw)),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) {
-                              setModalState(() => selectedCoursework = v);
-                            }
-                          },
-                        ),
-                      ] else
-                        Row(
-                          children: [
-                            Expanded(
-                              child: DropdownButtonFormField<int>(
-                                initialValue: selectedDuration,
-                                isExpanded: true,
-                                decoration: const InputDecoration(
-                                  labelText: 'Slot Duration',
+                      Builder(
+                        builder: (ctx) {
+                          final now = DateTime.now();
+                          final timeFmt = DateFormat('h:mm a');
+                          final startStr = timeFmt.format(now);
+                          final end1Str = timeFmt.format(
+                            now.add(const Duration(hours: 1)),
+                          );
+                          final end2Str = timeFmt.format(
+                            now.add(const Duration(hours: 2)),
+                          );
+                          final selectedEndStr =
+                              selectedDuration == 1 ? end1Str : end2Str;
+                          final slotLabel =
+                              '${selectedDuration == 1 ? '1 Hour' : '2 Hours'} ($startStr - $selectedEndStr)';
+
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Reserve PC Station Slot (1 to 2 Hours)',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 14,
+                                  color: AppTheme.textPrimary,
                                 ),
-                                items: const [
-                                  DropdownMenuItem(
-                                    value: 1,
-                                    child: Text(
-                                      '1 Hour Slot',
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  DropdownMenuItem(
-                                    value: 2,
-                                    child: Text(
-                                      '2 Hours Slot (Max)',
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                                onChanged: (v) {
-                                  if (v != null) {
-                                    setModalState(() => selectedDuration = v);
-                                  }
-                                },
                               ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: DropdownButtonFormField<String>(
-                                initialValue: selectedCoursework,
-                                isExpanded: true,
-                                decoration: const InputDecoration(
-                                  labelText: 'Primary Coursework Tool',
-                                ),
-                                items: [
-                                  for (final sw in station.installedSoftware)
+                              const SizedBox(height: 12),
+                              if (isPhone) ...[
+                                DropdownButtonFormField<int>(
+                                  initialValue: selectedDuration,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Slot Duration & Window',
+                                  ),
+                                  items: [
                                     DropdownMenuItem(
-                                      value: sw,
+                                      value: 1,
                                       child: Text(
-                                        sw,
+                                        '1 Hour ($startStr - $end1Str)',
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
-                                ],
-                                onChanged: (v) {
-                                  if (v != null) {
-                                    setModalState(() => selectedCoursework = v);
-                                  }
-                                },
+                                    DropdownMenuItem(
+                                      value: 2,
+                                      child: Text(
+                                        '2 Hours ($startStr - $end2Str)',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
+                                  onChanged: (v) {
+                                    if (v != null) {
+                                      setModalState(() => selectedDuration = v);
+                                    }
+                                  },
+                                ),
+                                const SizedBox(height: 12),
+                                DropdownButtonFormField<String>(
+                                  initialValue: selectedCoursework,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Primary Coursework Tool',
+                                  ),
+                                  items: [
+                                    for (final sw in station.installedSoftware)
+                                      DropdownMenuItem(
+                                        value: sw,
+                                        child: Text(sw),
+                                      ),
+                                  ],
+                                  onChanged: (v) {
+                                    if (v != null) {
+                                      setModalState(
+                                        () => selectedCoursework = v,
+                                      );
+                                    }
+                                  },
+                                ),
+                              ] else
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: DropdownButtonFormField<int>(
+                                        initialValue: selectedDuration,
+                                        isExpanded: true,
+                                        decoration: const InputDecoration(
+                                          labelText: 'Slot Duration & Window',
+                                        ),
+                                        items: [
+                                          DropdownMenuItem(
+                                            value: 1,
+                                            child: Text(
+                                              '1 Hour ($startStr - $end1Str)',
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                          DropdownMenuItem(
+                                            value: 2,
+                                            child: Text(
+                                              '2 Hours ($startStr - $end2Str)',
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
+                                        onChanged: (v) {
+                                          if (v != null) {
+                                            setModalState(
+                                              () => selectedDuration = v,
+                                            );
+                                          }
+                                        },
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: DropdownButtonFormField<String>(
+                                        initialValue: selectedCoursework,
+                                        isExpanded: true,
+                                        decoration: const InputDecoration(
+                                          labelText: 'Primary Coursework Tool',
+                                        ),
+                                        items: [
+                                          for (final sw
+                                              in station.installedSoftware)
+                                            DropdownMenuItem(
+                                              value: sw,
+                                              child: Text(
+                                                sw,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                        ],
+                                        onChanged: (v) {
+                                          if (v != null) {
+                                            setModalState(
+                                              () => selectedCoursework = v,
+                                            );
+                                          }
+                                        },
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              const SizedBox(height: 12),
+                              Container(
+                                key: const Key('booking-grace-reminder-banner'),
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(11),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.warningBg,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: AppTheme.warningAmber.withValues(
+                                      alpha: 0.35,
+                                    ),
+                                  ),
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Icon(
+                                      Icons.timer_outlined,
+                                      size: 16,
+                                      color: AppTheme.warningAmber,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        '$slotLabel • Present your QR Booking Pass within 10 minutes or the slot releases automatically.',
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFF92400E),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
-                      const SizedBox(height: 16),
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton.icon(
-                          key: const Key('confirm-booking-button'),
-                          onPressed: () {
-                            final res = ref
-                                .read(labSlotProvider.notifier)
-                                .reservePcStationSlot(
-                                  stationId: station.id,
-                                  durationHours: selectedDuration,
-                                  courseworkTag: selectedCoursework,
-                                );
-                            Navigator.of(ctx).pop();
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(res.message),
-                                backgroundColor: res.success
-                                    ? AppTheme.availableGreen
-                                    : AppTheme.reservedRed,
+                              const SizedBox(height: 14),
+                              SizedBox(
+                                width: double.infinity,
+                                child: ElevatedButton.icon(
+                                  key: const Key('confirm-booking-button'),
+                                  onPressed: () {
+                                    final res = ref
+                                        .read(labSlotProvider.notifier)
+                                        .reservePcStationSlot(
+                                          stationId: station.id,
+                                          durationHours: selectedDuration,
+                                          courseworkTag: selectedCoursework,
+                                        );
+                                    Navigator.of(ctx).pop();
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(res.message),
+                                        backgroundColor: res.success
+                                            ? AppTheme.availableGreen
+                                            : AppTheme.reservedRed,
+                                      ),
+                                    );
+                                    if (res.success) {
+                                      onBookedNavigateToPass();
+                                    }
+                                  },
+                                  icon: const Icon(Icons.qr_code_2_rounded),
+                                  label: const Text('Confirm Reservation'),
+                                ),
                               ),
-                            );
-                            if (res.success) {
-                              onBookedNavigateToPass();
-                            }
-                          },
-                          icon: const Icon(Icons.qr_code_2_rounded),
-                          label: const Text('Confirm Reservation'),
-                        ),
+                            ],
+                          );
+                        },
                       ),
                       const SizedBox(height: 10),
                     ] else if (!station.isDefective) ...[
@@ -1049,7 +1125,7 @@ class StudentLabsTab extends ConsumerWidget {
                           key: const Key('open-defect-report-button'),
                           onPressed: () {
                             Navigator.of(ctx).pop();
-                            _showDefectReportDialog(context, ref, station);
+                            _showDefectReportDialog(context, ref, room, station);
                           },
                           icon: const Icon(
                             Icons.report_problem_outlined,
@@ -1087,10 +1163,38 @@ class StudentLabsTab extends ConsumerWidget {
   void _showDefectReportDialog(
     BuildContext context,
     WidgetRef ref,
+    LabRoom room,
     PcStation station,
   ) {
     String selectedCategory = 'Broken Mouse / Peripheral';
     final notesController = TextEditingController();
+
+    const categories = [
+      (
+        'Broken Mouse / Peripheral',
+        'Broken Mouse / Keyboard Peripheral',
+        'Unresponsive mouse, keyboard, or USB port',
+        Icons.mouse_outlined,
+      ),
+      (
+        'No Network / Internet',
+        'No Network / Internet Connection',
+        'Ethernet disconnected or campus network offline',
+        Icons.wifi_off_rounded,
+      ),
+      (
+        'Missing Required IDE / Software',
+        'Missing Required Coursework IDE',
+        'Flutter, VS Code, Android Studio, or tool unavailable',
+        Icons.developer_board_off_rounded,
+      ),
+      (
+        'Monitor / Boot Failure',
+        'Monitor Blank / System Boot Failure',
+        'No display signal, BSOD, or power boot error',
+        Icons.desktop_access_disabled_rounded,
+      ),
+    ];
 
     showDialog(
       context: context,
@@ -1104,57 +1208,134 @@ class StudentLabsTab extends ConsumerWidget {
                   constraints: const BoxConstraints(maxWidth: 420),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      DropdownButtonFormField<String>(
-                        initialValue: selectedCategory,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Issue Category',
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(11),
+                        decoration: BoxDecoration(
+                          color: AppTheme.reservedBg,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: AppTheme.reservedRed.withValues(alpha: 0.25),
+                          ),
                         ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'Broken Mouse / Peripheral',
-                            child: Text(
-                              'Broken Mouse / Keyboard Peripheral',
-                              overflow: TextOverflow.ellipsis,
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.report_problem_rounded,
+                              color: AppTheme.reservedRed,
+                              size: 18,
                             ),
-                          ),
-                          DropdownMenuItem(
-                            value: 'No Network / Internet',
-                            child: Text(
-                              'No Network / Internet Connection',
-                              overflow: TextOverflow.ellipsis,
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${room.code} • ${station.stationNumber}',
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppTheme.textPrimary,
+                                    ),
+                                  ),
+                                  const Text(
+                                    'Submitting places this PC under maintenance.',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: AppTheme.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          DropdownMenuItem(
-                            value: 'Missing Required IDE / Software',
-                            child: Text(
-                              'Missing Required Coursework IDE',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          DropdownMenuItem(
-                            value: 'Monitor / Boot Failure',
-                            child: Text(
-                              'Monitor Blank / System Boot Failure',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) {
-                            setDialogState(() => selectedCategory = v);
-                          }
-                        },
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 12),
+                      const Text(
+                        'Issue Category',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      for (final cat in categories)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 7),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () =>
+                                setDialogState(() => selectedCategory = cat.$1),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 140),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 9,
+                              ),
+                              decoration: BoxDecoration(
+                                color: selectedCategory == cat.$1
+                                    ? const Color(0xFFEFF6FF)
+                                    : Colors.white,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: selectedCategory == cat.$1
+                                      ? AppTheme.primaryBlue
+                                      : AppTheme.borderSubtle,
+                                  width: selectedCategory == cat.$1 ? 1.5 : 1,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    selectedCategory == cat.$1
+                                        ? Icons.radio_button_checked_rounded
+                                        : Icons.radio_button_off_rounded,
+                                    size: 18,
+                                    color: selectedCategory == cat.$1
+                                        ? AppTheme.primaryBlue
+                                        : AppTheme.textSecondary,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          cat.$2,
+                                          style: const TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppTheme.textPrimary,
+                                          ),
+                                        ),
+                                        Text(
+                                          cat.$3,
+                                          style: const TextStyle(
+                                            fontSize: 10.5,
+                                            color: AppTheme.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      const SizedBox(height: 6),
                       TextField(
                         key: const Key('defect-description-field'),
                         controller: notesController,
                         maxLines: 3,
                         autofillHints: const [],
                         decoration: const InputDecoration(
-                          labelText: 'Issue Description',
+                          labelText: 'Problem Details',
                           hintText:
                               'Describe the broken hardware or missing software...',
                         ),
@@ -1188,7 +1369,7 @@ class StudentLabsTab extends ConsumerWidget {
                       ),
                     );
                   },
-                  child: const Text('Submit Report'),
+                  child: const Text('Submit Defect Report'),
                 ),
               ],
             );
@@ -1322,42 +1503,97 @@ class _PcStationCard extends StatelessWidget {
                           fontWeight: FontWeight.w500,
                         ),
                       ),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
+                      if (station.status == PcStatus.maintenance)
+                        Row(
                           children: [
-                            for (final sw in visibleSoftware)
+                            const Icon(
+                              Icons.build_circle_outlined,
+                              size: 13,
+                              color: AppTheme.reservedRed,
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                station.defectCategory ?? 'Under Maintenance',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.reservedRed,
+                                ),
+                              ),
+                            ),
+                          ],
+                        )
+                      else
+                        Row(
+                          children: [
+                            Expanded(
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  children: [
+                                    for (final sw in visibleSoftware)
+                                      Container(
+                                        margin: const EdgeInsets.only(right: 4),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6.5,
+                                          vertical: 2.5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: AppTheme.cardElevated,
+                                          borderRadius: BorderRadius.circular(
+                                            7,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          sw,
+                                          style: const TextStyle(
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppTheme.primaryBlue,
+                                          ),
+                                        ),
+                                      ),
+                                    if (extraCount > 0)
+                                      Text(
+                                        '+$extraCount',
+                                        style: const TextStyle(
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppTheme.textSecondary,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            if (station.status == PcStatus.available &&
+                                room.status == RoomStatus.open &&
+                                !station.isDefective) ...[
+                              const SizedBox(width: 6),
                               Container(
-                                margin: const EdgeInsets.only(right: 4),
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 6.5,
+                                  horizontal: 7,
                                   vertical: 2.5,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: AppTheme.cardElevated,
-                                  borderRadius: BorderRadius.circular(7),
+                                  color: AppTheme.primaryBlue,
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
-                                child: Text(
-                                  sw,
-                                  style: const TextStyle(
+                                child: const Text(
+                                  'Book',
+                                  style: TextStyle(
                                     fontSize: 9.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppTheme.primaryBlue,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
                                   ),
                                 ),
                               ),
-                            if (extraCount > 0)
-                              Text(
-                                '+$extraCount',
-                                style: const TextStyle(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppTheme.textSecondary,
-                                ),
-                              ),
+                            ],
                           ],
                         ),
-                      ),
                     ],
                   ),
                 ),

@@ -461,7 +461,7 @@ class _StudentBookingPassTabState extends ConsumerState<StudentBookingPassTab> {
                         ),
                       ),
                       subtitle: Text(
-                        'Code: ${b.qrAuthCode} • ${b.status.label}',
+                        '${b.durationHours} hr${b.durationHours > 1 ? 's' : ''} • Code: ${b.qrAuthCode} • ${b.status.label}',
                         style: const TextStyle(
                           color: AppTheme.textSecondary,
                           fontSize: 12,
@@ -550,6 +550,8 @@ class _StudentHelpDeskChatTabState
   Widget build(BuildContext context) {
     final state = ref.watch(labSlotProvider);
     final currentUser = state.currentUser;
+    final activeBooking = state.activeBookingForCurrentUser;
+    final timeFormat = DateFormat('h:mm a');
     final messages = state.chatMessages
         .where((m) => m.studentId == currentUser?.id)
         .toList();
@@ -566,15 +568,15 @@ class _StudentHelpDeskChatTabState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(
+                Row(
                   children: [
-                    Icon(
+                    const Icon(
                       Icons.support_agent_rounded,
                       color: AppTheme.primaryBlue,
                       size: 22,
                     ),
-                    SizedBox(width: 8),
-                    Expanded(
+                    const SizedBox(width: 8),
+                    const Expanded(
                       child: Text(
                         'Help Desk Support Chat',
                         maxLines: 1,
@@ -583,6 +585,26 @@ class _StudentHelpDeskChatTabState
                           fontSize: 16.5,
                           fontWeight: FontWeight.w800,
                           color: AppTheme.textPrimary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      key: const Key('student-chat-station-tag'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEFF6FF),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        activeBooking?.stationNumber ?? 'Desk Inquiry',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.primaryBlue,
                         ),
                       ),
                     ),
@@ -691,15 +713,33 @@ class _StudentHelpDeskChatTabState
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      '${msg.senderName} (${msg.stationNumber})',
-                                      style: TextStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: isMe
-                                            ? Colors.white70
-                                            : AppTheme.accentTeal,
-                                      ),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            '${msg.senderName} (${msg.stationNumber})',
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: isMe
+                                                  ? Colors.white70
+                                                  : AppTheme.accentTeal,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          timeFormat.format(msg.createdAt),
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            color: isMe
+                                                ? Colors.white60
+                                                : AppTheme.textSecondary,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
