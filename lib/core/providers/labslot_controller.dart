@@ -147,6 +147,7 @@ class LabSlotController extends Notifier<LabSlotState> {
   final Random _rng = Random();
   RealtimeChannel? _realtimeChannel;
   Timer? _syncDebounce;
+  Timer? _ghostSweepTimer;
 
   String _nextId(String _) {
     final bytes = List<int>.generate(16, (_) => _rng.nextInt(256));
@@ -159,10 +160,34 @@ class LabSlotController extends Notifier<LabSlotState> {
     return '${hex(0, 4)}-${hex(4, 6)}-${hex(6, 8)}-${hex(8, 10)}-${hex(10, 16)}';
   }
 
+  /// Background sweep so expired 10-minute grace bookings auto-release even when
+  /// Custodian or Admin (rather than StudentBookingPassTab) is viewing the app.
+  void _sweepExpiredGhostSlots() {
+    final now = DateTime.now();
+    final expiredIds = state.bookings
+        .where(
+          (b) =>
+              b.status == BookingStatus.reserved &&
+              now.isAfter(b.gracePeriodDeadline),
+        )
+        .map((b) => b.id)
+        .toList();
+    for (final bookingId in expiredIds) {
+      triggerGhostSlotAutoRelease(bookingId);
+    }
+  }
+
   @override
   LabSlotState build() {
+    _ghostSweepTimer?.cancel();
+    _ghostSweepTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _sweepExpiredGhostSlots(),
+    );
+
     ref.onDispose(() {
       _syncDebounce?.cancel();
+      _ghostSweepTimer?.cancel();
       final client = SupabaseConfig.clientOrNull;
       if (_realtimeChannel != null && client != null) {
         unawaited(client.removeChannel(_realtimeChannel!));
@@ -386,6 +411,53 @@ class LabSlotController extends Notifier<LabSlotState> {
     state = state.copyWith(currentUser: match.first);
   }
 
+  /// Resolves a 6-digit student ID to its registered email via the public RPC,
+  /// falling back to a direct query only if the RPC is unavailable on older schemas.
+  Future<String?> _resolveEmailByStudentId(
+    SupabaseClient client,
+    String studentId,
+  ) async {
+    try {
+      final rpcRes = await client.rpc(
+        'resolve_student_email_by_id',
+        params: {'p_student_id': studentId},
+      );
+      final resolved = rpcRes?.toString().trim();
+      return (resolved == null || resolved.isEmpty) ? null : resolved;
+    } on PostgrestException {
+      final profileById = await client
+          .from('profiles')
+          .select('email')
+          .eq('student_id_number', studentId)
+          .maybeSingle();
+      final fallback = profileById?['email']?.toString().trim();
+      return (fallback == null || fallback.isEmpty) ? null : fallback;
+    }
+  }
+
+  ActionResult _mapCloudAuthError(
+    Object error, {
+    required String fallbackPrefix,
+  }) {
+    final raw = error is AuthException ? error.message : error.toString();
+    if (raw.toLowerCase().contains('email not confirmed')) {
+      return const ActionResult.err(
+        'Email not confirmed yet. Check your inbox for the verification link, or disable "Confirm email" in Supabase Auth settings.',
+      );
+    }
+    if (raw.contains('Failed to fetch') ||
+        raw.contains('SocketException') ||
+        raw.contains('ClientException')) {
+      return const ActionResult.err(
+        'Cannot reach Supabase server. Your current ISP/IPv6 DNS failed to resolve Supabase — enable Browser Secure DNS (Cloudflare 1.1.1.1 / Google) or switch Windows DNS to 1.1.1.1.',
+      );
+    }
+    if (error is AuthException) {
+      return ActionResult.err(error.message);
+    }
+    return ActionResult.err('$fallbackPrefix: $error');
+  }
+
   Future<ActionResult> signInWithCredentials({
     required String identifier,
     required String password,
@@ -404,22 +476,11 @@ class LabSlotController extends Notifier<LabSlotState> {
       final client = SupabaseConfig.clientOrNull!;
       try {
         if (isSixDigitId) {
-          String? lookedUpEmail;
-          try {
-            final rpcRes = await client.rpc(
-              'resolve_student_email_by_id',
-              params: {'p_student_id': trimmedInput},
-            );
-            lookedUpEmail = rpcRes?.toString().trim();
-          } catch (_) {
-            final profileById = await client
-                .from('profiles')
-                .select('email')
-                .eq('student_id_number', trimmedInput)
-                .maybeSingle();
-            lookedUpEmail = profileById?['email']?.toString().trim();
-          }
-          if (lookedUpEmail == null || lookedUpEmail.isEmpty) {
+          final lookedUpEmail = await _resolveEmailByStudentId(
+            client,
+            trimmedInput,
+          );
+          if (lookedUpEmail == null) {
             return ActionResult.err(
               'No student account found with Student ID "$trimmedInput".',
             );
@@ -472,15 +533,8 @@ class LabSlotController extends Notifier<LabSlotState> {
         );
         await syncFromSupabase();
         return ActionResult.ok('Welcome back, ${profile.fullName}!');
-      } on AuthException catch (e) {
-        if (e.message.toLowerCase().contains('email not confirmed')) {
-          return const ActionResult.err(
-            'Email not confirmed yet. Check your inbox for the verification link, or disable "Confirm email" in Supabase Auth settings.',
-          );
-        }
-        return ActionResult.err(e.message);
       } catch (e) {
-        return ActionResult.err('Login failed: $e');
+        return _mapCloudAuthError(e, fallbackPrefix: 'Login failed');
       }
     }
 
@@ -559,22 +613,11 @@ class LabSlotController extends Notifier<LabSlotState> {
       final client = SupabaseConfig.clientOrNull!;
       try {
         if (effectiveStudentId != null) {
-          String? existingEmail;
-          try {
-            final rpcRes = await client.rpc(
-              'resolve_student_email_by_id',
-              params: {'p_student_id': effectiveStudentId},
-            );
-            existingEmail = rpcRes?.toString().trim();
-          } catch (_) {
-            final existingId = await client
-                .from('profiles')
-                .select('id')
-                .eq('student_id_number', effectiveStudentId)
-                .maybeSingle();
-            existingEmail = existingId?['id']?.toString();
-          }
-          if (existingEmail != null && existingEmail.isNotEmpty) {
+          final existingEmail = await _resolveEmailByStudentId(
+            client,
+            effectiveStudentId,
+          );
+          if (existingEmail != null) {
             return ActionResult.err(
               'Student ID "$effectiveStudentId" is already registered.',
             );
@@ -657,15 +700,8 @@ class LabSlotController extends Notifier<LabSlotState> {
         return ActionResult.ok(
           'Account created for ${newProfile.fullName} (${newProfile.role.label}).',
         );
-      } on AuthException catch (e) {
-        if (e.message.toLowerCase().contains('email not confirmed')) {
-          return const ActionResult.err(
-            'Email not confirmed yet. Check your inbox for the verification link, or disable "Confirm email" in Supabase Auth settings.',
-          );
-        }
-        return ActionResult.err(e.message);
       } catch (e) {
-        return ActionResult.err('Registration failed: $e');
+        return _mapCloudAuthError(e, fallbackPrefix: 'Registration failed');
       }
     }
 
@@ -1294,36 +1330,21 @@ class LabSlotController extends Notifier<LabSlotState> {
     );
   }
 
-  // ===========================================================================
-  // CUSTODIAN USE CASE 8: Manage Laboratory Room Availability
-  // Automatically cancels pending reservations (no strike) when closing room
-  // ===========================================================================
-  ActionResult updateRoomAvailability({
-    required String roomId,
-    required RoomStatus newStatus,
-    required String subjectNote,
-  }) {
-    final idx = state.rooms.indexWhere((r) => r.id == roomId);
-    if (idx == -1) {
-      return const ActionResult.err('Laboratory room not found.');
-    }
-
-    final updatedRooms = List<LabRoom>.from(state.rooms);
-    updatedRooms[idx] = updatedRooms[idx].copyWith(
-      status: newStatus,
-      currentSubjectNote: subjectNote.trim().isEmpty
-          ? newStatus.label
-          : subjectNote.trim(),
-    );
+  /// Applies a room update and releases any pending reservations without strike
+  /// penalty when the room is not in `open` mode.
+  int _commitRoomUpdate(LabRoom updatedRoom) {
+    final updatedRooms = state.rooms
+        .map((r) => r.id == updatedRoom.id ? updatedRoom : r)
+        .toList();
 
     final cancelledBookings = <Booking>[];
     final affectedStationIds = <String>{};
     List<Booking> updatedBookings = state.bookings;
     List<PcStation> updatedStations = state.stations;
 
-    if (newStatus != RoomStatus.open) {
+    if (updatedRoom.status != RoomStatus.open) {
       updatedBookings = state.bookings.map((b) {
-        if (b.roomId == roomId && b.status == BookingStatus.reserved) {
+        if (b.roomId == updatedRoom.id && b.status == BookingStatus.reserved) {
           final cancelled = b.copyWith(status: BookingStatus.cancelled);
           cancelledBookings.add(cancelled);
           affectedStationIds.add(b.stationId);
@@ -1350,7 +1371,6 @@ class LabSlotController extends Notifier<LabSlotState> {
       stations: updatedStations,
     );
 
-    final updatedRoom = updatedRooms[idx];
     final releasedStations = updatedStations
         .where((s) => affectedStationIds.contains(s.id))
         .toList();
@@ -1367,17 +1387,43 @@ class LabSlotController extends Notifier<LabSlotState> {
             .upsert(releasedStations.map((s) => s.toMap()).toList());
       }
     });
+
+    return cancelledBookings.length;
+  }
+
+  // ===========================================================================
+  // CUSTODIAN USE CASE 8: Manage Laboratory Room Availability
+  // Automatically cancels pending reservations (no strike) when closing room
+  // ===========================================================================
+  ActionResult updateRoomAvailability({
+    required String roomId,
+    required RoomStatus newStatus,
+    required String subjectNote,
+  }) {
+    final idx = state.rooms.indexWhere((r) => r.id == roomId);
+    if (idx == -1) {
+      return const ActionResult.err('Laboratory room not found.');
+    }
+
+    final updatedRoom = state.rooms[idx].copyWith(
+      status: newStatus,
+      currentSubjectNote: subjectNote.trim().isEmpty
+          ? newStatus.label
+          : subjectNote.trim(),
+    );
+    final releasedCount = _commitRoomUpdate(updatedRoom);
+
     _recordAuditLog(
       action: 'ROOM_STATUS_CHANGED',
       details:
-          '${updatedRoom.code} set to ${newStatus.label} (${updatedRoom.currentSubjectNote}); ${cancelledBookings.length} pending bookings released without penalty',
+          '${updatedRoom.code} set to ${newStatus.label} (${updatedRoom.currentSubjectNote}); $releasedCount pending bookings released without penalty',
     );
 
-    final suffix = cancelledBookings.isEmpty
+    final suffix = releasedCount == 0
         ? ''
-        : ' Released ${cancelledBookings.length} pending reservation(s) with zero strike penalty.';
+        : ' Released $releasedCount pending reservation(s) with zero strike penalty.';
     return ActionResult.ok(
-      'Updated ${updatedRooms[idx].code} status to "${newStatus.label}".$suffix',
+      'Updated ${updatedRoom.code} status to "${newStatus.label}".$suffix',
     );
   }
 
@@ -1526,6 +1572,179 @@ class LabSlotController extends Notifier<LabSlotState> {
     return ActionResult.ok(
       'Created $cleanCode with $initialStationsCount PC stations.',
     );
+  }
+
+  ActionResult updateLabRoom({
+    required String roomId,
+    required String code,
+    required String name,
+    required String buildingFloor,
+    required RoomStatus status,
+    String? openTime,
+    String? closeTime,
+    String? currentSubjectNote,
+  }) {
+    final idx = state.rooms.indexWhere((r) => r.id == roomId);
+    if (idx == -1) {
+      return const ActionResult.err('Laboratory room not found.');
+    }
+
+    final cleanCode = code.trim().toUpperCase();
+    final cleanName = name.trim();
+    if (cleanCode.isEmpty || cleanName.isEmpty) {
+      return const ActionResult.err(
+        'Validation failed: Room code and title are required.',
+      );
+    }
+    if (state.rooms.any(
+      (r) => r.id != roomId && r.code.toUpperCase() == cleanCode,
+    )) {
+      return ActionResult.err('Room code "$cleanCode" already exists.');
+    }
+
+    final existing = state.rooms[idx];
+    final cleanNote = currentSubjectNote?.trim();
+    final updatedRoom = existing.copyWith(
+      code: cleanCode,
+      name: cleanName,
+      buildingFloor: buildingFloor.trim().isEmpty
+          ? existing.buildingFloor
+          : buildingFloor.trim(),
+      status: status,
+      openTime: (openTime != null && openTime.trim().isNotEmpty)
+          ? openTime.trim()
+          : existing.openTime,
+      closeTime: (closeTime != null && closeTime.trim().isNotEmpty)
+          ? closeTime.trim()
+          : existing.closeTime,
+      currentSubjectNote: (cleanNote != null && cleanNote.isNotEmpty)
+          ? cleanNote
+          : status.label,
+    );
+
+    final releasedCount = _commitRoomUpdate(updatedRoom);
+    _recordAuditLog(
+      action: 'ROOM_UPDATED',
+      details: 'Updated $cleanCode (${updatedRoom.name}) [${status.label}]',
+    );
+
+    final suffix = releasedCount == 0
+        ? ''
+        : ' Released $releasedCount pending reservation(s).';
+    return ActionResult.ok('Updated $cleanCode details.$suffix');
+  }
+
+  ActionResult deleteLabRoom(String roomId) {
+    final idx = state.rooms.indexWhere((r) => r.id == roomId);
+    if (idx == -1) {
+      return const ActionResult.err('Laboratory room not found.');
+    }
+    final room = state.rooms[idx];
+
+    final activeCheckedIn = state.bookings
+        .where((b) => b.roomId == roomId && b.status == BookingStatus.checkedIn)
+        .length;
+    if (activeCheckedIn > 0) {
+      return ActionResult.err(
+        'Cannot remove ${room.code}: $activeCheckedIn student(s) are currently checked in.',
+      );
+    }
+
+    final remainingRooms = state.rooms.where((r) => r.id != roomId).toList();
+    final remainingStations = state.stations
+        .where((s) => s.roomId != roomId)
+        .toList();
+    final remainingBookings = state.bookings
+        .where((b) => b.roomId != roomId)
+        .toList();
+    final remainingTickets = state.maintenanceTickets
+        .where((t) => t.roomId != roomId)
+        .toList();
+    final remainingChats = state.chatMessages
+        .where((m) => m.roomId != roomId)
+        .toList();
+
+    final nextSelected = state.selectedRoomId == roomId
+        ? (remainingRooms.isEmpty ? '' : remainingRooms.first.id)
+        : state.selectedRoomId;
+
+    state = state.copyWith(
+      rooms: remainingRooms,
+      stations: remainingStations,
+      bookings: remainingBookings,
+      maintenanceTickets: remainingTickets,
+      chatMessages: remainingChats,
+      selectedRoomId: nextSelected,
+    );
+
+    _syncToCloud((client) async {
+      await client.from('lab_rooms').delete().eq('id', roomId);
+    });
+    _recordAuditLog(
+      action: 'ROOM_DELETED',
+      details: 'Removed laboratory ${room.code} (${room.name})',
+    );
+
+    return ActionResult.ok('Removed laboratory ${room.code}.');
+  }
+
+  ActionResult deletePcStation(String stationId) {
+    final idx = state.stations.indexWhere((s) => s.id == stationId);
+    if (idx == -1) {
+      return const ActionResult.err('Workstation not found.');
+    }
+    final station = state.stations[idx];
+    if (station.status == PcStatus.occupied ||
+        station.status == PcStatus.reserved) {
+      return ActionResult.err(
+        'Cannot remove ${station.stationNumber} while it is ${station.status.label}.',
+      );
+    }
+
+    final updatedStations = state.stations
+        .where((s) => s.id != stationId)
+        .toList();
+    final remainingTickets = state.maintenanceTickets
+        .where((t) => t.stationId != stationId)
+        .toList();
+    final remainingBookings = state.bookings
+        .where((b) => b.stationId != stationId)
+        .toList();
+
+    final roomStationsCount = updatedStations
+        .where((s) => s.roomId == station.roomId)
+        .length;
+    LabRoom? updatedRoom;
+    final updatedRooms = state.rooms.map((r) {
+      if (r.id == station.roomId) {
+        // Keep DB constraint `total_capacity > 0` satisfied even if 0 PCs remain temporarily
+        updatedRoom = r.copyWith(
+          totalCapacity: roomStationsCount > 0 ? roomStationsCount : 1,
+        );
+        return updatedRoom!;
+      }
+      return r;
+    }).toList();
+
+    state = state.copyWith(
+      rooms: updatedRooms,
+      stations: updatedStations,
+      maintenanceTickets: remainingTickets,
+      bookings: remainingBookings,
+    );
+
+    _syncToCloud((client) async {
+      await client.from('pc_stations').delete().eq('id', stationId);
+      if (updatedRoom != null) {
+        await client.from('lab_rooms').upsert(updatedRoom!.toMap());
+      }
+    });
+    _recordAuditLog(
+      action: 'PC_DELETED',
+      details: 'Removed ${station.stationNumber} from ${updatedRoom?.code ?? station.roomId}',
+    );
+
+    return ActionResult.ok('Removed workstation ${station.stationNumber}.');
   }
 
   ActionResult addOrUpdatePcStation({
