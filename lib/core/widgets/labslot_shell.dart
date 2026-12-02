@@ -81,10 +81,7 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
             const SizedBox(width: 8),
             Flexible(
               child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 3,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                   color: roleAccent.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(20),
@@ -330,12 +327,16 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
         final flaggedStudents = state.users
             .where((u) => u.role == UserRole.student && u.isSuspended)
             .length;
+        final openTicketsCount = state.maintenanceTickets
+            .where((t) => !t.isResolved)
+            .length;
         return [
-          const _RoleNavItem(
+          _RoleNavItem(
             label: 'Lab Inventory',
             icon: Icons.dns_outlined,
             selectedIcon: Icons.dns_rounded,
-            page: AdminInventoryTab(),
+            badgeCount: openTicketsCount,
+            page: const AdminInventoryTab(),
           ),
           _RoleNavItem(
             label: 'Users',

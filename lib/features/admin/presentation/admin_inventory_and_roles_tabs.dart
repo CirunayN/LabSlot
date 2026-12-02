@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+
 import '../../../core/models/labslot_models.dart';
 import '../../../core/providers/labslot_controller.dart';
 import '../../../core/theme/app_theme.dart';
@@ -39,22 +41,332 @@ class _AdminInventoryTabState extends ConsumerState<AdminInventoryTab> {
     super.dispose();
   }
 
+  void _loadPcIntoProfiler(PcStation station) {
+    setState(() {
+      _pcNumberController.text = station.stationNumber;
+      _pcCpuController.text = station.cpu;
+      _pcGpuController.text = station.gpu;
+      _selectedRamGb = [16, 32, 64].contains(station.ramGb)
+          ? station.ramGb
+          : 32;
+      _selectedSoftware
+        ..clear()
+        ..addAll(station.installedSoftware);
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Loaded ${station.stationNumber} into PC Workstation Profiler for editing.',
+        ),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  void _showEditRoomDialog(LabRoom room) {
+    final codeCtrl = TextEditingController(text: room.code);
+    final nameCtrl = TextEditingController(text: room.name);
+    final floorCtrl = TextEditingController(text: room.buildingFloor);
+    final openCtrl = TextEditingController(text: room.openTime);
+    final closeCtrl = TextEditingController(text: room.closeTime);
+    final noteCtrl = TextEditingController(text: room.currentSubjectNote);
+    RoomStatus selectedStatus = room.status;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Edit ${room.code}'),
+          content: SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    key: const Key('admin-edit-room-code-field'),
+                    controller: codeCtrl,
+                    autofillHints: const [],
+                    decoration: const InputDecoration(labelText: 'Room Code'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    key: const Key('admin-edit-room-name-field'),
+                    controller: nameCtrl,
+                    autofillHints: const [],
+                    decoration: const InputDecoration(labelText: 'Room Title'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    key: const Key('admin-edit-room-floor-field'),
+                    controller: floorCtrl,
+                    autofillHints: const [],
+                    decoration: const InputDecoration(
+                      labelText: 'Building Location',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<RoomStatus>(
+                    initialValue: selectedStatus,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Room Status'),
+                    items: [
+                      for (final s in RoomStatus.values)
+                        DropdownMenuItem(value: s, child: Text(s.label)),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => selectedStatus = v);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: openCtrl,
+                          autofillHints: const [],
+                          decoration: const InputDecoration(
+                            labelText: 'Open Time',
+                            hintText: '07:30',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: closeCtrl,
+                          autofillHints: const [],
+                          decoration: const InputDecoration(
+                            labelText: 'Close Time',
+                            hintText: '19:00',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: noteCtrl,
+                    autofillHints: const [],
+                    decoration: const InputDecoration(
+                      labelText: 'Schedule / Status Note',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              key: const Key('admin-save-room-edit-button'),
+              onPressed: () {
+                final res = ref
+                    .read(labSlotProvider.notifier)
+                    .updateLabRoom(
+                      roomId: room.id,
+                      code: codeCtrl.text,
+                      name: nameCtrl.text,
+                      buildingFloor: floorCtrl.text,
+                      status: selectedStatus,
+                      openTime: openCtrl.text,
+                      closeTime: closeCtrl.text,
+                      currentSubjectNote: noteCtrl.text,
+                    );
+                Navigator.of(ctx).pop();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(res.message),
+                    backgroundColor: res.success
+                        ? AppTheme.availableGreen
+                        : AppTheme.reservedRed,
+                  ),
+                );
+              },
+              child: const Text('Save Changes'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _confirmDeleteRoom(LabRoom room) {
+    final stationCount = ref
+        .read(labSlotProvider)
+        .stations
+        .where((s) => s.roomId == room.id)
+        .length;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Remove ${room.code}?'),
+        content: Text(
+          'This will permanently remove "${room.name}" and its $stationCount PC station(s) and records. This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            key: const Key('confirm-delete-room-button'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.reservedRed,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () {
+              final res = ref
+                  .read(labSlotProvider.notifier)
+                  .deleteLabRoom(room.id);
+              Navigator.of(ctx).pop();
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(res.message),
+                  backgroundColor: res.success
+                      ? AppTheme.availableGreen
+                      : AppTheme.reservedRed,
+                ),
+              );
+            },
+            child: const Text('Remove Lab'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _confirmDeleteStation(PcStation station) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Remove ${station.stationNumber}?'),
+        content: Text(
+          'Are you sure you want to delete workstation ${station.stationNumber} from this laboratory?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            key: const Key('confirm-delete-pc-button'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.reservedRed,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () {
+              final res = ref
+                  .read(labSlotProvider.notifier)
+                  .deletePcStation(station.id);
+              Navigator.of(ctx).pop();
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(res.message),
+                  backgroundColor: res.success
+                      ? AppTheme.availableGreen
+                      : AppTheme.reservedRed,
+                ),
+              );
+            },
+            child: const Text('Remove PC'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showResolveTicketDialog(MaintenanceTicket ticket) {
+    final repairController = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Restore ${ticket.stationNumber}'),
+        content: SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${ticket.roomName} • ${ticket.issueCategory}',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: repairController,
+                  maxLines: 3,
+                  autofillHints: const [],
+                  decoration: const InputDecoration(
+                    labelText: 'Repair / Resolution Notes',
+                    hintText: 'Describe repair or action taken...',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              final res = ref
+                  .read(labSlotProvider.notifier)
+                  .resolveMaintenanceTicket(
+                    ticketId: ticket.id,
+                    repairNotes: repairController.text,
+                  );
+              Navigator.of(ctx).pop();
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(res.message),
+                  backgroundColor: res.success
+                      ? AppTheme.availableGreen
+                      : AppTheme.reservedRed,
+                ),
+              );
+            },
+            child: const Text('Restore PC'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(labSlotProvider);
     final controller = ref.read(labSlotProvider.notifier);
     final selectedRoom = state.selectedRoom;
+    final openTickets = state.maintenanceTickets
+        .where((t) => !t.isResolved)
+        .toList();
+    final selectedRoomStations = selectedRoom == null
+        ? const <PcStation>[]
+        : state.stationsForRoom(selectedRoom.id, applyFilters: false);
     final isPhone = MediaQuery.sizeOf(context).width < 600;
+    final timeFmt = DateFormat('MMM d, h:mm a');
 
     return SingleChildScrollView(
       padding: EdgeInsets.all(isPhone ? 14 : 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Clean Bento Admin Header Tile
+          // Admin Overview Header
           Container(
             width: double.infinity,
-            margin: const EdgeInsets.only(bottom: 18),
+            margin: const EdgeInsets.only(bottom: 16),
             padding: EdgeInsets.all(isPhone ? 16 : 20),
             decoration: AppTheme.bentoCard(radius: 22),
             child: Row(
@@ -86,7 +398,7 @@ class _AdminInventoryTabState extends ConsumerState<AdminInventoryTab> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '${state.rooms.length} Laboratories Configured  •  ${state.stations.length} Total PC Stations',
+                        '${state.rooms.length} Laboratories  •  ${state.stations.length} PC Stations  •  ${openTickets.length} Flagged',
                         style: const TextStyle(
                           fontSize: 12.5,
                           color: AppTheme.textSecondary,
@@ -99,6 +411,257 @@ class _AdminInventoryTabState extends ConsumerState<AdminInventoryTab> {
             ),
           ),
 
+          // Alert Section: Flagged / Quarantined PCs (visible immediately to Admin)
+          if (openTickets.isNotEmpty) ...[
+            Container(
+              key: const Key('admin-flagged-pcs-panel'),
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 18),
+              padding: EdgeInsets.all(isPhone ? 14 : 18),
+              decoration: AppTheme.bentoCard(
+                borderColor: AppTheme.warningAmber.withValues(alpha: 0.6),
+                backgroundColor: AppTheme.warningBg.withValues(alpha: 0.5),
+                radius: 20,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.warning_amber_rounded,
+                        color: AppTheme.warningAmber,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Flagged / Quarantined PCs (${openTickets.length})',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  for (final ticket in openTickets)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.all(12),
+                      decoration: AppTheme.bentoCard(
+                        borderColor: AppTheme.warningAmber.withValues(
+                          alpha: 0.35,
+                        ),
+                        radius: 14,
+                        elevated: false,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${ticket.roomName} • ${ticket.stationNumber}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 13.5,
+                                    color: AppTheme.textPrimary,
+                                  ),
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.warningBg,
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                child: Text(
+                                  ticket.issueCategory,
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppTheme.warningAmber,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            ticket.description,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AppTheme.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Flagged by ${ticket.reportedByName} • Last user: ${ticket.lastUserName ?? "N/A"} • ${timeFmt.format(ticket.createdAt)}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppTheme.textSecondary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: () =>
+                                    controller.selectRoom(ticket.roomId),
+                                icon: const Icon(
+                                  Icons.visibility_outlined,
+                                  size: 16,
+                                ),
+                                label: const Text('Inspect Lab'),
+                              ),
+                              ElevatedButton.icon(
+                                key: Key('admin-restore-ticket-${ticket.id}'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppTheme.availableGreen,
+                                  foregroundColor: Colors.white,
+                                ),
+                                onPressed: () =>
+                                    _showResolveTicketDialog(ticket),
+                                icon: const Icon(
+                                  Icons.build_circle_outlined,
+                                  size: 16,
+                                ),
+                                label: const Text('Resolve & Restore'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+
+          // Section 1: Manage Configured Laboratory Rooms (View, Select, Edit, Remove)
+          Text(
+            'Configured Laboratories (${state.rooms.length})',
+            style: const TextStyle(
+              fontSize: 15.5,
+              fontWeight: FontWeight.w800,
+              color: AppTheme.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 2),
+          const Text(
+            'Tap a lab to inspect, edit specs, or remove workstations',
+            style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
+          ),
+          const SizedBox(height: 10),
+          if (state.rooms.isEmpty)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 18),
+              padding: const EdgeInsets.all(20),
+              decoration: AppTheme.bentoCard(radius: 18),
+              child: const Center(
+                child: Text(
+                  'No laboratory rooms configured yet. Create your first lab room below.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppTheme.textSecondary),
+                ),
+              ),
+            )
+          else ...[
+            for (final room in state.rooms)
+              _buildAdminRoomCard(
+                room: room,
+                isSelected: selectedRoom?.id == room.id,
+                roomStations: state.stationsForRoom(
+                  room.id,
+                  applyFilters: false,
+                ),
+                onSelect: () => controller.selectRoom(room.id),
+                onEdit: () => _showEditRoomDialog(room),
+                onDelete: () => _confirmDeleteRoom(room),
+              ),
+            const SizedBox(height: 8),
+          ],
+
+          // Section 2: View, Edit & Remove Workstations Inside Selected Lab
+          if (selectedRoom != null) ...[
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 20),
+              padding: EdgeInsets.all(isPhone ? 15 : 20),
+              decoration: AppTheme.bentoCard(radius: 22),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.desktop_windows_rounded,
+                        color: AppTheme.primaryBlue,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${selectedRoom.code} Workstations (${selectedRoomStations.length} PCs)',
+                          style: const TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${selectedRoom.name} • Tap Edit to load specs into the Profiler below, or Remove to delete a unit.',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (selectedRoomStations.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child: Text(
+                        'No PC workstations left in this lab. Add one using PC Workstation Profiler below.',
+                        style: TextStyle(color: AppTheme.textSecondary),
+                      ),
+                    )
+                  else
+                    GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                        maxCrossAxisExtent: isPhone ? 360 : 300,
+                        mainAxisExtent: isPhone ? 132 : 126,
+                        crossAxisSpacing: 10,
+                        mainAxisSpacing: 10,
+                      ),
+                      itemCount: selectedRoomStations.length,
+                      itemBuilder: (context, index) {
+                        final pc = selectedRoomStations[index];
+                        return _buildAdminPcTile(pc);
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ],
+
+          // Section 3: Add Lab Form & PC Workstation Profiler Form
           Wrap(
             spacing: 20,
             runSpacing: 20,
@@ -192,7 +755,8 @@ class _AdminInventoryTabState extends ConsumerState<AdminInventoryTab> {
                         child: ElevatedButton.icon(
                           key: const Key('admin-create-room-button'),
                           onPressed: () {
-                            final cap = int.tryParse(
+                            final cap =
+                                int.tryParse(
                                   _roomCapacityController.text.trim(),
                                 ) ??
                                 0;
@@ -237,15 +801,15 @@ class _AdminInventoryTabState extends ConsumerState<AdminInventoryTab> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Row(
+                      Row(
                         children: [
-                          Icon(
+                          const Icon(
                             Icons.memory_rounded,
                             color: AppTheme.primaryIndigo,
                             size: 20,
                           ),
-                          SizedBox(width: 8),
-                          Expanded(
+                          const SizedBox(width: 8),
+                          const Expanded(
                             child: Text(
                               'PC Workstation Profiler',
                               style: TextStyle(
@@ -255,6 +819,18 @@ class _AdminInventoryTabState extends ConsumerState<AdminInventoryTab> {
                               ),
                             ),
                           ),
+                          if (_pcNumberController.text.isNotEmpty)
+                            TextButton(
+                              onPressed: () {
+                                setState(() {
+                                  _pcNumberController.clear();
+                                  _pcCpuController.clear();
+                                  _pcGpuController.clear();
+                                  _selectedRamGb = 32;
+                                });
+                              },
+                              child: const Text('Clear'),
+                            ),
                         ],
                       ),
                       const SizedBox(height: 14),
@@ -431,16 +1007,270 @@ class _AdminInventoryTabState extends ConsumerState<AdminInventoryTab> {
       ),
     );
   }
+
+  Widget _buildAdminRoomCard({
+    required LabRoom room,
+    required bool isSelected,
+    required List<PcStation> roomStations,
+    required VoidCallback onSelect,
+    required VoidCallback onEdit,
+    required VoidCallback onDelete,
+  }) {
+    final freeCount = roomStations
+        .where((s) => s.status == PcStatus.available)
+        .length;
+    final flaggedCount = roomStations
+        .where((s) => s.isDefective || s.status == PcStatus.maintenance)
+        .length;
+    final statusColor = room.status == RoomStatus.open
+        ? AppTheme.availableGreen
+        : room.status == RoomStatus.classInSession
+        ? AppTheme.warningAmber
+        : AppTheme.maintenanceSlate;
+    final statusBg = room.status == RoomStatus.open
+        ? AppTheme.availableBg
+        : room.status == RoomStatus.classInSession
+        ? AppTheme.warningBg
+        : AppTheme.maintenanceBg;
+
+    return InkWell(
+      key: Key('admin-room-tile-${room.code}'),
+      borderRadius: BorderRadius.circular(18),
+      onTap: onSelect,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(14),
+        decoration: AppTheme.bentoCard(
+          backgroundColor: isSelected ? const Color(0xFFF5F9FF) : Colors.white,
+          borderColor: isSelected ? AppTheme.primaryBlue : null,
+          radius: 18,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${room.code} • ${room.name}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 14,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: statusBg,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Text(
+                    room.status.label,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      color: statusColor,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${room.buildingFloor} • ${room.openTime}–${room.closeTime} • ${roomStations.length} PCs ($freeCount free${flaggedCount > 0 ? ', $flaggedCount flagged' : ''})',
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppTheme.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: onSelect,
+                  icon: Icon(
+                    isSelected ? Icons.visibility : Icons.visibility_outlined,
+                    size: 16,
+                  ),
+                  label: Text(isSelected ? 'Viewing PCs' : 'View PCs'),
+                ),
+                OutlinedButton.icon(
+                  key: Key('admin-edit-room-${room.code}'),
+                  onPressed: onEdit,
+                  icon: const Icon(Icons.edit_outlined, size: 16),
+                  label: const Text('Edit Lab'),
+                ),
+                OutlinedButton.icon(
+                  key: Key('admin-delete-room-${room.code}'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppTheme.reservedRed,
+                  ),
+                  onPressed: onDelete,
+                  icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                  label: const Text('Remove'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAdminPcTile(PcStation pc) {
+    final Color statusColor;
+    final Color statusBg;
+    switch (pc.status) {
+      case PcStatus.available:
+        statusColor = AppTheme.availableGreen;
+        statusBg = AppTheme.availableBg;
+      case PcStatus.reserved:
+        statusColor = AppTheme.warningAmber;
+        statusBg = AppTheme.warningBg;
+      case PcStatus.occupied:
+        statusColor = AppTheme.reservedRed;
+        statusBg = AppTheme.reservedBg;
+      case PcStatus.maintenance:
+        statusColor = AppTheme.maintenanceSlate;
+        statusBg = AppTheme.maintenanceBg;
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(11),
+      decoration: AppTheme.bentoCard(
+        borderColor: pc.isDefective
+            ? AppTheme.warningAmber.withValues(alpha: 0.65)
+            : null,
+        radius: 15,
+        elevated: false,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  pc.stationNumber,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13.5,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: statusBg,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Text(
+                  pc.status.label,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: statusColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Text(
+            pc.isDefective
+                ? 'Fault: ${pc.defectCategory ?? 'Defective'}'
+                : '${pc.ramGb}GB • ${pc.cpu}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11.5,
+              color: pc.isDefective
+                  ? AppTheme.warningAmber
+                  : AppTheme.textSecondary,
+              fontWeight: pc.isDefective ? FontWeight.w700 : FontWeight.w500,
+            ),
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  pc.installedSoftware.join(', '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    color: AppTheme.primaryBlue,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              IconButton(
+                key: Key('admin-edit-pc-${pc.stationNumber}'),
+                tooltip: 'Edit ${pc.stationNumber}',
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                icon: const Icon(
+                  Icons.edit_outlined,
+                  size: 17,
+                  color: AppTheme.primaryBlue,
+                ),
+                onPressed: () => _loadPcIntoProfiler(pc),
+              ),
+              IconButton(
+                key: Key('admin-delete-pc-${pc.stationNumber}'),
+                tooltip: 'Remove ${pc.stationNumber}',
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                icon: const Icon(
+                  Icons.delete_outline_rounded,
+                  size: 17,
+                  color: AppTheme.reservedRed,
+                ),
+                onPressed: () => _confirmDeleteStation(pc),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
 
-class AdminRolesAndStrikesTab extends ConsumerWidget {
+class AdminRolesAndStrikesTab extends ConsumerStatefulWidget {
   const AdminRolesAndStrikesTab({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AdminRolesAndStrikesTab> createState() =>
+      _AdminRolesAndStrikesTabState();
+}
+
+class _AdminRolesAndStrikesTabState
+    extends ConsumerState<AdminRolesAndStrikesTab> {
+  UserRole? _roleFilter;
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(labSlotProvider);
     final controller = ref.read(labSlotProvider.notifier);
     final isPhone = MediaQuery.sizeOf(context).width < 600;
+
+    final filteredUsers = _roleFilter == null
+        ? state.users
+        : state.users.where((u) => u.role == _roleFilter).toList();
 
     return SingleChildScrollView(
       padding: EdgeInsets.all(isPhone ? 14 : 20),
@@ -460,22 +1290,47 @@ class AdminRolesAndStrikesTab extends ConsumerWidget {
             'Assign system roles (Student, Laboratory Custodian, System Administrator) and manage 3-strike no-show booking suspensions.',
             style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
 
-          if (state.users.isEmpty)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                FilterChip(
+                  label: Text('All (${state.users.length})'),
+                  selected: _roleFilter == null,
+                  onSelected: (_) => setState(() => _roleFilter = null),
+                ),
+                const SizedBox(width: 8),
+                for (final role in UserRole.values) ...[
+                  FilterChip(
+                    label: Text(
+                      '${role.label} (${state.users.where((u) => u.role == role).length})',
+                    ),
+                    selected: _roleFilter == role,
+                    onSelected: (_) => setState(() => _roleFilter = role),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          if (filteredUsers.isEmpty)
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(24),
               decoration: AppTheme.bentoCard(radius: 20),
               child: const Center(
                 child: Text(
-                  'No registered user accounts found.',
+                  'No matching user accounts found.',
                   style: TextStyle(color: AppTheme.textSecondary),
                 ),
               ),
             )
           else
-            for (final u in state.users)
+            for (final u in filteredUsers)
               Container(
                 margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.all(15),
@@ -493,8 +1348,9 @@ class AdminRolesAndStrikesTab extends ConsumerWidget {
                       children: [
                         CircleAvatar(
                           radius: 20,
-                          backgroundColor: _roleColor(u.role)
-                              .withValues(alpha: 0.12),
+                          backgroundColor: _roleColor(
+                            u.role,
+                          ).withValues(alpha: 0.12),
                           child: Text(
                             u.fullName.isNotEmpty
                                 ? u.fullName[0].toUpperCase()
@@ -523,25 +1379,30 @@ class AdminRolesAndStrikesTab extends ConsumerWidget {
                                       color: AppTheme.textPrimary,
                                     ),
                                   ),
-                                  if (u.isSuspended)
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: AppTheme.reservedBg,
-                                        borderRadius: BorderRadius.circular(20),
-                                      ),
-                                      child: const Text(
-                                        'SUSPENDED (3+ Strikes)',
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w800,
-                                          color: AppTheme.reservedRed,
-                                        ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: u.isSuspended
+                                          ? AppTheme.reservedBg
+                                          : AppTheme.availableBg,
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
+                                    child: Text(
+                                      u.isSuspended
+                                          ? 'SUSPENDED (3+ Strikes)'
+                                          : 'ACTIVE',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
+                                        color: u.isSuspended
+                                            ? AppTheme.reservedRed
+                                            : AppTheme.availableGreen,
                                       ),
                                     ),
+                                  ),
                                 ],
                               ),
                               const SizedBox(height: 2),

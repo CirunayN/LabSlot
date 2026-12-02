@@ -602,6 +602,66 @@ class _AdminAccreditationReportsTabState
             ),
           ],
 
+          if (state.maintenanceTickets.isNotEmpty) ...[
+            const SizedBox(height: 22),
+            Text(
+              'Hardware Defect & Maintenance Logs (${state.maintenanceTickets.where((t) => !t.isResolved).length} Active)',
+              style: const TextStyle(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 10),
+            for (final t in state.maintenanceTickets.take(8))
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                decoration: AppTheme.bentoCard(
+                  borderColor: t.isResolved
+                      ? null
+                      : AppTheme.warningAmber.withValues(alpha: 0.45),
+                  radius: 18,
+                ),
+                child: ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: t.isResolved
+                          ? AppTheme.availableBg
+                          : AppTheme.warningBg,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      t.isResolved
+                          ? Icons.check_circle_outline_rounded
+                          : Icons.report_problem_outlined,
+                      color: t.isResolved
+                          ? AppTheme.availableGreen
+                          : AppTheme.warningAmber,
+                      size: 19,
+                    ),
+                  ),
+                  title: Text(
+                    '${t.roomName} • ${t.stationNumber} (${t.issueCategory})',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                  subtitle: Text(
+                    t.isResolved
+                        ? 'Resolved by ${t.resolvedByName ?? "Staff"}: ${t.repairNotes ?? "Repaired"}'
+                        : 'Quarantined • Reported by ${t.reportedByName} • Last user: ${t.lastUserName ?? "N/A"}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+
           if (state.auditLogs.isNotEmpty) ...[
             const SizedBox(height: 22),
             const Text(
