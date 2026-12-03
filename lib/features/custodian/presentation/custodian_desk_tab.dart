@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/config/supabase_config.dart';
 import '../../../core/models/labslot_models.dart';
 import '../../../core/providers/labslot_controller.dart';
 import '../../../core/theme/app_theme.dart';
+import 'qr_pass_scanner_page.dart';
 
 class CustodianDeskTab extends ConsumerStatefulWidget {
   const CustodianDeskTab({super.key});
@@ -34,13 +36,146 @@ class _CustodianDeskTabState extends ConsumerState<CustodianDeskTab> {
         b.roomName.toLowerCase().contains(q);
   }
 
+  Future<void> _openQrScanner() async {
+    final scanned = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => const QrPassScannerPage()),
+    );
+    if (!mounted || scanned == null || scanned.trim().isEmpty) return;
+
+    final clean = scanned.trim();
+    _searchCodeController.text = clean;
+    setState(() {
+      _searchQuery = clean;
+      _deskSegmentIndex = 0;
+    });
+
+    var pendingMatches = ref
+        .read(labSlotProvider)
+        .pendingCheckInBookings
+        .where((b) => b.qrAuthCode.toLowerCase() == clean.toLowerCase())
+        .toList();
+
+    if (pendingMatches.isEmpty && SupabaseConfig.isLiveConnected) {
+      await ref.read(labSlotProvider.notifier).syncFromSupabase(silent: true);
+      if (!mounted) return;
+      pendingMatches = ref
+          .read(labSlotProvider)
+          .pendingCheckInBookings
+          .where((b) => b.qrAuthCode.toLowerCase() == clean.toLowerCase())
+          .toList();
+    }
+
+    if (pendingMatches.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Scanned "$clean" — filtered queue. No pending check-in pass matched.',
+          ),
+          backgroundColor: AppTheme.warningAmber,
+        ),
+      );
+      return;
+    }
+
+    await _confirmScannedCheckIn(pendingMatches.first);
+  }
+
+  Future<void> _confirmScannedCheckIn(Booking booking) async {
+    final timeFormat = DateFormat('h:mm a');
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Booking Pass Scanned'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: AppTheme.warningBg,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                'Pass Code: ${booking.qrAuthCode}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 12,
+                  color: AppTheme.warningAmber,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              '${booking.studentName} (${booking.studentIdNumber})',
+              style: const TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 15,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${booking.roomName} • Workstation ${booking.stationNumber}',
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppTheme.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Grace deadline: ${timeFormat.format(booking.gracePeriodDeadline)} (${booking.durationHours} hr • ${booking.courseworkTag})',
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AppTheme.textSecondary,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Filter Only'),
+          ),
+          ElevatedButton.icon(
+            key: const Key('confirm-scanned-checkin-button'),
+            onPressed: () {
+              final res = ref
+                  .read(labSlotProvider.notifier)
+                  .processStudentCheckIn(bookingId: booking.id);
+              Navigator.of(ctx).pop();
+              if (res.success) {
+                _searchCodeController.clear();
+                setState(() => _searchQuery = '');
+              }
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(res.message),
+                  backgroundColor: res.success
+                      ? AppTheme.availableGreen
+                      : AppTheme.reservedRed,
+                ),
+              );
+            },
+            icon: const Icon(Icons.how_to_reg_rounded),
+            label: const Text('Confirm Check-In'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(labSlotProvider);
     final timeFormat = DateFormat('h:mm a');
 
-    final pendingList = state.pendingCheckInBookings.where(_matchesQuery).toList();
-    final activeList = state.activeCheckedInBookings.where(_matchesQuery).toList();
+    final pendingList = state.pendingCheckInBookings
+        .where(_matchesQuery)
+        .toList();
+    final activeList = state.activeCheckedInBookings
+        .where(_matchesQuery)
+        .toList();
     final isPhone = MediaQuery.sizeOf(context).width < 600;
 
     return SingleChildScrollView(
@@ -48,7 +183,7 @@ class _CustodianDeskTabState extends ConsumerState<CustodianDeskTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Counter Search Card
+          // Counter Search + Camera QR Scanner Card
           Container(
             padding: const EdgeInsets.all(12),
             decoration: AppTheme.bentoCard(radius: 18),
@@ -61,27 +196,42 @@ class _CustodianDeskTabState extends ConsumerState<CustodianDeskTab> {
                     autofillHints: const [],
                     decoration: InputDecoration(
                       labelText: 'Search Counter Queue',
-                      hintText: isPhone
-                          ? 'QR code, 6-digit ID, name, or PC'
-                          : 'Enter QR code, 6-digit student ID (e.g., 556466), name, or PC',
-                      prefixIcon: const Icon(
-                        Icons.qr_code_scanner_rounded,
-                        color: AppTheme.primaryBlue,
+                      hintText: isPhone ? 'QR code, 6-digit ID, name, or PC' : 'Enter QR code, 6-digit student ID (e.g., 556466), name, or PC',
+                      prefixIcon: IconButton(
+                        tooltip: 'Open QR Camera Scanner',
+                        onPressed: _openQrScanner,
+                        icon: const Icon(
+                          Icons.qr_code_scanner_rounded,
+                          color: AppTheme.primaryBlue,
+                        ),
                       ),
+                      suffixIcon: _searchQuery.isNotEmpty
+                          ? IconButton(
+                              tooltip: 'Clear search',
+                              onPressed: () {
+                                _searchCodeController.clear();
+                                setState(() => _searchQuery = '');
+                              },
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                            )
+                          : null,
                     ),
                     onChanged: (v) => setState(() => _searchQuery = v.trim()),
                   ),
                 ),
-                if (_searchQuery.isNotEmpty) ...[
-                  const SizedBox(width: 8),
-                  TextButton(
-                    onPressed: () {
-                      _searchCodeController.clear();
-                      setState(() => _searchQuery = '');
-                    },
-                    child: const Text('Clear'),
+                const SizedBox(width: 8),
+                ElevatedButton.icon(
+                  key: const Key('custodian-open-qr-scanner-button'),
+                  style: ElevatedButton.styleFrom(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isPhone ? 12 : 16,
+                      vertical: 14,
+                    ),
                   ),
-                ],
+                  onPressed: _openQrScanner,
+                  icon: const Icon(Icons.camera_alt_rounded, size: 18),
+                  label: Text(isPhone ? 'Scan' : 'Scan QR'),
+                ),
               ],
             ),
           ),
