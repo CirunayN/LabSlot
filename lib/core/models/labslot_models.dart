@@ -69,6 +69,57 @@ enum BookingStatus {
   }
 }
 
+enum SupportTicketTopic {
+  technicalIssue(
+    'technical_issue',
+    'Technical / PC Issue',
+    'Technical',
+    'Frozen PC, broken mouse/keyboard, display, or network fault',
+  ),
+  softwareAccess(
+    'software_access',
+    'Software / Admin Access',
+    'Software',
+    'Android Emulator, Docker, IDE setup, or admin privileges',
+  ),
+  bookingHelp(
+    'booking_help',
+    'Booking / Check-In Help',
+    'Booking',
+    'QR pass scanning, grace period, or station transfer help',
+  ),
+  generalQuestion(
+    'general_question',
+    'General Question',
+    'Question',
+    'Lab schedules, room availability, or campus lab rules',
+  ),
+  other(
+    'other',
+    'Other Concern',
+    'Other',
+    'Any other laboratory support inquiry',
+  );
+
+  final String dbValue;
+  final String label;
+  final String shortLabel;
+  final String subtitle;
+  const SupportTicketTopic(
+    this.dbValue,
+    this.label,
+    this.shortLabel,
+    this.subtitle,
+  );
+
+  static SupportTicketTopic fromString(String value) {
+    return SupportTicketTopic.values.firstWhere(
+      (t) => t.dbValue == value.toLowerCase(),
+      orElse: () => SupportTicketTopic.generalQuestion,
+    );
+  }
+}
+
 class UserProfile {
   final String id;
   final String? studentIdNumber;
@@ -556,6 +607,9 @@ class MaintenanceTicket {
 
 class ChatMessage {
   final String id;
+  final String ticketId;
+  final SupportTicketTopic ticketTopic;
+  final String ticketTitle;
   final String? bookingId;
   final String roomId;
   final String roomName;
@@ -567,10 +621,15 @@ class ChatMessage {
   final UserRole senderRole;
   final String message;
   final bool isResolved;
+  final DateTime? resolvedAt;
+  final String? resolvedByName;
   final DateTime createdAt;
 
   const ChatMessage({
     required this.id,
+    String? ticketId,
+    this.ticketTopic = SupportTicketTopic.generalQuestion,
+    this.ticketTitle = 'General Support Inquiry',
     this.bookingId,
     required this.roomId,
     required this.roomName,
@@ -582,12 +641,22 @@ class ChatMessage {
     required this.senderRole,
     required this.message,
     this.isResolved = false,
+    this.resolvedAt,
+    this.resolvedByName,
     required this.createdAt,
-  });
+  }) : ticketId = ticketId ?? studentId;
 
-  ChatMessage copyWith({bool? isResolved}) {
+  ChatMessage copyWith({
+    bool? isResolved,
+    DateTime? resolvedAt,
+    String? resolvedByName,
+    bool clearResolution = false,
+  }) {
     return ChatMessage(
       id: id,
+      ticketId: ticketId,
+      ticketTopic: ticketTopic,
+      ticketTitle: ticketTitle,
       bookingId: bookingId,
       roomId: roomId,
       roomName: roomName,
@@ -599,24 +668,42 @@ class ChatMessage {
       senderRole: senderRole,
       message: message,
       isResolved: isResolved ?? this.isResolved,
+      resolvedAt: clearResolution ? null : (resolvedAt ?? this.resolvedAt),
+      resolvedByName:
+          clearResolution ? null : (resolvedByName ?? this.resolvedByName),
       createdAt: createdAt,
     );
   }
 
   factory ChatMessage.fromMap(Map<String, dynamic> map) {
+    final studentId = map['student_id']?.toString() ?? '';
+    final rawTicketId = map['ticket_id']?.toString();
+    final topic = SupportTicketTopic.fromString(
+      map['ticket_topic']?.toString() ?? 'general_question',
+    );
+    final rawTitle = map['ticket_title']?.toString().trim();
     return ChatMessage(
       id: map['id']?.toString() ?? '',
+      ticketId:
+          (rawTicketId != null && rawTicketId.isNotEmpty) ? rawTicketId : studentId,
+      ticketTopic: topic,
+      ticketTitle:
+          (rawTitle != null && rawTitle.isNotEmpty) ? rawTitle : topic.label,
       bookingId: map['booking_id']?.toString(),
       roomId: map['room_id']?.toString() ?? '',
       roomName: map['room_name']?.toString() ?? 'Computer Lab',
       stationNumber: map['station_number']?.toString() ?? 'Desk Inquiry',
-      studentId: map['student_id']?.toString() ?? '',
+      studentId: studentId,
       studentName: map['student_name']?.toString() ?? 'Student',
       senderId: map['sender_id']?.toString() ?? '',
       senderName: map['sender_name']?.toString() ?? 'User',
       senderRole: UserRole.fromString(map['sender_role']?.toString() ?? 'student'),
       message: map['message']?.toString() ?? '',
       isResolved: (map['is_resolved'] as bool?) ?? false,
+      resolvedAt: map['resolved_at'] != null
+          ? DateTime.tryParse(map['resolved_at'].toString())?.toLocal()
+          : null,
+      resolvedByName: map['resolved_by_name']?.toString(),
       createdAt: DateTime.tryParse(map['created_at']?.toString() ?? '')
               ?.toLocal() ??
           DateTime.now(),
@@ -625,6 +712,9 @@ class ChatMessage {
 
   Map<String, dynamic> toMap() => {
         'id': id,
+        'ticket_id': ticketId,
+        'ticket_topic': ticketTopic.dbValue,
+        'ticket_title': ticketTitle,
         'booking_id': bookingId,
         'room_id': roomId,
         'room_name': roomName,
@@ -636,8 +726,46 @@ class ChatMessage {
         'sender_role': senderRole.dbValue,
         'message': message,
         'is_resolved': isResolved,
+        'resolved_at': resolvedAt?.toUtc().toIso8601String(),
+        'resolved_by_name': resolvedByName,
         'created_at': createdAt.toUtc().toIso8601String(),
       };
+}
+
+class SupportTicketThread {
+  final String ticketId;
+  final String studentId;
+  final String studentName;
+  final String roomId;
+  final String roomName;
+  final String stationNumber;
+  final SupportTicketTopic topic;
+  final String title;
+  final bool isResolved;
+  final DateTime? resolvedAt;
+  final String? resolvedByName;
+  final List<ChatMessage> messages;
+  final bool isUnread;
+
+  const SupportTicketThread({
+    required this.ticketId,
+    required this.studentId,
+    required this.studentName,
+    required this.roomId,
+    required this.roomName,
+    required this.stationNumber,
+    required this.topic,
+    required this.title,
+    required this.isResolved,
+    this.resolvedAt,
+    this.resolvedByName,
+    required this.messages,
+    required this.isUnread,
+  });
+
+  ChatMessage get firstMessage => messages.first;
+  ChatMessage get latestMessage => messages.last;
+  DateTime get lastActivityAt => latestMessage.createdAt;
 }
 
 class AuditLog {

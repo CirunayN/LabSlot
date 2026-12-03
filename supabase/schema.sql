@@ -109,9 +109,13 @@ CREATE TABLE public.maintenance_tickets (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 6. HELP DESK CHAT MESSAGES TABLE
+-- 6. HELP DESK SUPPORT TICKET CHAT MESSAGES TABLE
 CREATE TABLE public.chat_messages (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    ticket_id UUID NOT NULL,
+    ticket_topic TEXT NOT NULL DEFAULT 'general_question'
+        CHECK (ticket_topic IN ('technical_issue', 'software_access', 'booking_help', 'general_question', 'other')),
+    ticket_title TEXT NOT NULL DEFAULT 'General Support Inquiry',
     booking_id UUID REFERENCES public.bookings(id) ON DELETE SET NULL,
     room_id UUID NOT NULL REFERENCES public.lab_rooms(id) ON DELETE CASCADE,
     room_name VARCHAR(100) NOT NULL,
@@ -123,8 +127,15 @@ CREATE TABLE public.chat_messages (
     sender_role VARCHAR(20) NOT NULL CHECK (sender_role IN ('student', 'custodian', 'admin')),
     message TEXT NOT NULL,
     is_resolved BOOLEAN NOT NULL DEFAULT FALSE,
+    resolved_at TIMESTAMPTZ,
+    resolved_by_name TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE INDEX IF NOT EXISTS idx_chat_messages_ticket_created
+    ON public.chat_messages (ticket_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_chat_messages_student_created
+    ON public.chat_messages (student_id, created_at);
 
 -- 7. AUDIT LOGS TABLE (System Activity and Utilization Tracking)
 CREATE TABLE public.audit_logs (

@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config/supabase_config.dart';
@@ -29,6 +32,11 @@ class LabSlotState {
   final int minimumRamFilterGb;
   final bool onlyAvailableFilter;
   final bool isSyncing;
+  final String? lastSyncError;
+  final Map<String, DateTime> viewedChatThreadsAt;
+  final Map<String, String> viewedBookingPassByUser;
+  final String? selectedInboxTicketId;
+  final String? selectedStudentTicketId;
 
   const LabSlotState({
     required this.currentUser,
@@ -44,6 +52,11 @@ class LabSlotState {
     this.minimumRamFilterGb = 0,
     this.onlyAvailableFilter = false,
     this.isSyncing = false,
+    this.lastSyncError,
+    this.viewedChatThreadsAt = const {},
+    this.viewedBookingPassByUser = const {},
+    this.selectedInboxTicketId,
+    this.selectedStudentTicketId,
   });
 
   LabSlotState copyWith({
@@ -61,6 +74,14 @@ class LabSlotState {
     int? minimumRamFilterGb,
     bool? onlyAvailableFilter,
     bool? isSyncing,
+    String? lastSyncError,
+    bool clearLastSyncError = false,
+    Map<String, DateTime>? viewedChatThreadsAt,
+    Map<String, String>? viewedBookingPassByUser,
+    String? selectedInboxTicketId,
+    bool clearSelectedInboxTicket = false,
+    String? selectedStudentTicketId,
+    bool clearSelectedStudentTicket = false,
   }) {
     return LabSlotState(
       currentUser: clearCurrentUser ? null : (currentUser ?? this.currentUser),
@@ -77,6 +98,18 @@ class LabSlotState {
       minimumRamFilterGb: minimumRamFilterGb ?? this.minimumRamFilterGb,
       onlyAvailableFilter: onlyAvailableFilter ?? this.onlyAvailableFilter,
       isSyncing: isSyncing ?? this.isSyncing,
+      lastSyncError: clearLastSyncError
+          ? null
+          : (lastSyncError ?? this.lastSyncError),
+      viewedChatThreadsAt: viewedChatThreadsAt ?? this.viewedChatThreadsAt,
+      viewedBookingPassByUser:
+          viewedBookingPassByUser ?? this.viewedBookingPassByUser,
+      selectedInboxTicketId: clearSelectedInboxTicket
+          ? null
+          : (selectedInboxTicketId ?? this.selectedInboxTicketId),
+      selectedStudentTicketId: clearSelectedStudentTicket
+          ? null
+          : (selectedStudentTicketId ?? this.selectedStudentTicketId),
     );
   }
 
@@ -127,6 +160,122 @@ class LabSlotState {
 
   List<Booking> get activeCheckedInBookings =>
       bookings.where((b) => b.status == BookingStatus.checkedIn).toList();
+
+  List<SupportTicketThread> buildTicketThreads({
+    String? onlyForStudentId,
+    bool? isResolved,
+  }) {
+    final viewer = currentUser;
+    final Map<String, List<ChatMessage>> byTicket = {};
+    for (final m in chatMessages) {
+      if (onlyForStudentId != null && m.studentId != onlyForStudentId) {
+        continue;
+      }
+      byTicket.putIfAbsent(m.ticketId, () => []).add(m);
+    }
+
+    final threads = <SupportTicketThread>[];
+    for (final entry in byTicket.entries) {
+      final msgs = List<ChatMessage>.from(entry.value)
+        ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      final first = msgs.first;
+      final latest = msgs.last;
+      final threadResolved = msgs.every((m) => m.isResolved);
+
+      if (isResolved != null && threadResolved != isResolved) {
+        continue;
+      }
+
+      DateTime? resolvedAt;
+      String? resolvedByName;
+      if (threadResolved) {
+        for (final m in msgs.reversed) {
+          resolvedAt ??= m.resolvedAt;
+          if (resolvedByName == null &&
+              m.resolvedByName != null &&
+              m.resolvedByName!.trim().isNotEmpty) {
+            resolvedByName = m.resolvedByName;
+          }
+        }
+        resolvedAt ??= latest.createdAt;
+      }
+
+      bool isUnread = false;
+      if (viewer != null && !threadResolved) {
+        final seenAt = viewedChatThreadsAt['${viewer.id}::${entry.key}'];
+        if (viewer.role == UserRole.student) {
+          final staffReplies = msgs.where(
+            (m) => !m.isResolved && m.senderRole != UserRole.student,
+          );
+          if (staffReplies.isNotEmpty) {
+            final latestReplyAt = staffReplies
+                .map((m) => m.createdAt)
+                .reduce((a, b) => a.isAfter(b) ? a : b);
+            isUnread = seenAt == null || latestReplyAt.isAfter(seenAt);
+          }
+        } else {
+          final studentMsgs = msgs.where(
+            (m) => !m.isResolved && m.senderRole == UserRole.student,
+          );
+          if (studentMsgs.isNotEmpty) {
+            final latestStudentAt = studentMsgs
+                .map((m) => m.createdAt)
+                .reduce((a, b) => a.isAfter(b) ? a : b);
+            isUnread = seenAt == null || latestStudentAt.isAfter(seenAt);
+          }
+        }
+      }
+
+      threads.add(
+        SupportTicketThread(
+          ticketId: entry.key,
+          studentId: first.studentId,
+          studentName: first.studentName,
+          roomId: first.roomId,
+          roomName: first.roomName,
+          stationNumber: first.stationNumber,
+          topic: first.ticketTopic,
+          title: first.ticketTitle,
+          isResolved: threadResolved,
+          resolvedAt: resolvedAt,
+          resolvedByName: resolvedByName,
+          messages: msgs,
+          isUnread: isUnread,
+        ),
+      );
+    }
+
+    threads.sort((a, b) {
+      final aTime = a.isResolved ? (a.resolvedAt ?? a.lastActivityAt) : a.lastActivityAt;
+      final bTime = b.isResolved ? (b.resolvedAt ?? b.lastActivityAt) : b.lastActivityAt;
+      return bTime.compareTo(aTime);
+    });
+    return threads;
+  }
+
+  int get unreadCustodianThreadsCount {
+    final viewer = currentUser;
+    if (viewer == null || viewer.role == UserRole.student) return 0;
+    return buildTicketThreads(isResolved: false).where((t) => t.isUnread).length;
+  }
+
+  int get unreadStudentChatCount {
+    final viewer = currentUser;
+    if (viewer == null || viewer.role != UserRole.student) return 0;
+    return buildTicketThreads(
+      onlyForStudentId: viewer.id,
+      isResolved: false,
+    ).where((t) => t.isUnread).length;
+  }
+
+  int get unreadBookingPassCount {
+    final viewer = currentUser;
+    if (viewer == null || viewer.role != UserRole.student) return 0;
+    final active = activeBookingForCurrentUser;
+    if (active == null) return 0;
+    final signature = '${active.id}:${active.status.dbValue}';
+    return viewedBookingPassByUser[viewer.id] == signature ? 0 : 1;
+  }
 }
 
 class LabSlotController extends Notifier<LabSlotState> {
@@ -140,13 +289,23 @@ class LabSlotController extends Notifier<LabSlotState> {
     'Docker',
   ];
 
+  static const String _viewedChatsStorageKey =
+      'labslot_viewed_chat_threads_v1';
+  static const String _viewedBookingStorageKey =
+      'labslot_viewed_booking_pass_v1';
+
   static final RegExp _sixDigitStudentIdRegex = RegExp(r'^\d{6}$');
 
   // Used strictly when running offline unit/widget tests without Supabase
   final Map<String, String> _offlinePasswords = {};
+  bool _localCacheLoaded = false;
+  bool _syncInFlight = false;
+  DateTime? _lastGhostRpcAt;
   final Random _rng = Random();
+  StreamSubscription<AuthState>? _authSubscription;
   RealtimeChannel? _realtimeChannel;
   Timer? _syncDebounce;
+  Timer? _liveSyncTimer;
   Timer? _ghostSweepTimer;
 
   String _nextId(String _) {
@@ -158,6 +317,89 @@ class LabSlotController extends Notifier<LabSlotState> {
         .map((b) => b.toRadixString(16).padLeft(2, '0'))
         .join();
     return '${hex(0, 4)}-${hex(4, 6)}-${hex(6, 8)}-${hex(8, 10)}-${hex(10, 16)}';
+  }
+
+  void clearSyncError() {
+    if (state.lastSyncError != null) {
+      state = state.copyWith(clearLastSyncError: true);
+    }
+  }
+
+  /// Loads cached seen-thread timestamps so unread chat badges stay cleared
+  /// across app restarts until a newer message arrives.
+  Future<void> _ensureLocalChatCacheLoaded() async {
+    if (!SupabaseConfig.isLiveConnected || _localCacheLoaded) return;
+    _localCacheLoaded = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final rawViewed = prefs.getString(_viewedChatsStorageKey);
+      if (rawViewed != null && rawViewed.isNotEmpty) {
+        final decodedMap = jsonDecode(rawViewed) as Map;
+        final parsed = <String, DateTime>{};
+        decodedMap.forEach((k, v) {
+          final dt = DateTime.tryParse(v?.toString() ?? '')?.toLocal();
+          if (dt != null) {
+            parsed[k.toString()] = dt;
+          }
+        });
+        if (parsed.isNotEmpty) {
+          state = state.copyWith(
+            viewedChatThreadsAt: {...parsed, ...state.viewedChatThreadsAt},
+          );
+        }
+      }
+
+      final rawBookingViewed = prefs.getString(_viewedBookingStorageKey);
+      if (rawBookingViewed != null && rawBookingViewed.isNotEmpty) {
+        final decodedBookings = jsonDecode(rawBookingViewed) as Map;
+        final parsedBookings = <String, String>{};
+        decodedBookings.forEach((k, v) {
+          final sig = v?.toString();
+          if (sig != null && sig.isNotEmpty) {
+            parsedBookings[k.toString()] = sig;
+          }
+        });
+        if (parsedBookings.isNotEmpty) {
+          state = state.copyWith(
+            viewedBookingPassByUser: {
+              ...parsedBookings,
+              ...state.viewedBookingPassByUser,
+            },
+          );
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistViewedChatThreads(Map<String, DateTime> map) async {
+    if (!SupabaseConfig.isLiveConnected) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final serialized = map.map(
+        (k, v) => MapEntry(k, v.toUtc().toIso8601String()),
+      );
+      await prefs.setString(_viewedChatsStorageKey, jsonEncode(serialized));
+    } catch (_) {}
+  }
+
+  Future<void> _persistViewedBookingPass(Map<String, String> map) async {
+    if (!SupabaseConfig.isLiveConnected) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_viewedBookingStorageKey, jsonEncode(map));
+    } catch (_) {}
+  }
+
+  void markStudentBookingPassViewed() {
+    final viewer = state.currentUser;
+    if (viewer == null || viewer.role != UserRole.student) return;
+    final active = state.activeBookingForCurrentUser;
+    if (active == null) return;
+    final signature = '${active.id}:${active.status.dbValue}';
+    if (state.viewedBookingPassByUser[viewer.id] == signature) return;
+    final nextMap = {...state.viewedBookingPassByUser, viewer.id: signature};
+    state = state.copyWith(viewedBookingPassByUser: nextMap);
+    unawaited(_persistViewedBookingPass(nextMap));
   }
 
   /// Background sweep so expired 10-minute grace bookings auto-release even when
@@ -187,10 +429,13 @@ class LabSlotController extends Notifier<LabSlotState> {
 
     ref.onDispose(() {
       _syncDebounce?.cancel();
+      _liveSyncTimer?.cancel();
       _ghostSweepTimer?.cancel();
+      unawaited(_authSubscription?.cancel());
       final client = SupabaseConfig.clientOrNull;
       if (_realtimeChannel != null && client != null) {
         unawaited(client.removeChannel(_realtimeChannel!));
+        _realtimeChannel = null;
       }
     });
 
@@ -216,11 +461,32 @@ class LabSlotController extends Notifier<LabSlotState> {
     final client = SupabaseConfig.clientOrNull;
     if (client == null || !SupabaseConfig.isLiveConnected) return;
 
-    _setupRealtimeSubscriptions(client);
-    await syncFromSupabase();
+    await _ensureLocalChatCacheLoaded();
+
+    _authSubscription ??= client.auth.onAuthStateChange.listen((authState) {
+      final event = authState.event;
+      final token = authState.session?.accessToken;
+      if (event == AuthChangeEvent.signedIn ||
+          event == AuthChangeEvent.tokenRefreshed) {
+        if (token != null) {
+          unawaited(
+            _activateLiveSyncForSession(
+              client,
+              token,
+              resubscribe: event == AuthChangeEvent.signedIn,
+            ),
+          );
+        }
+      } else if (event == AuthChangeEvent.signedOut) {
+        unawaited(_teardownRealtimeSubscriptions(client));
+        _liveSyncTimer?.cancel();
+        _liveSyncTimer = null;
+      }
+    });
 
     // Restore persisted Supabase Auth session if a user is already logged in
-    final authUser = client.auth.currentUser;
+    final session = client.auth.currentSession;
+    final authUser = session?.user ?? client.auth.currentUser;
     if (authUser != null && state.currentUser == null) {
       try {
         final profileMap = await client
@@ -241,11 +507,59 @@ class LabSlotController extends Notifier<LabSlotState> {
         // Stay on login screen if profile fetch fails
       }
     }
+
+    if (session != null) {
+      await _activateLiveSyncForSession(
+        client,
+        session.accessToken,
+        resubscribe: true,
+      );
+      await syncFromSupabase();
+    }
+  }
+
+  Future<void> _activateLiveSyncForSession(
+    SupabaseClient client,
+    String? accessToken, {
+    required bool resubscribe,
+  }) async {
+    if (accessToken != null && accessToken.isNotEmpty) {
+      try {
+        await client.realtime.setAuth(accessToken);
+      } catch (_) {}
+    }
+    if (resubscribe || _realtimeChannel == null) {
+      await _teardownRealtimeSubscriptions(client);
+      _setupRealtimeSubscriptions(client);
+    }
+    _startLiveSyncPolling();
+  }
+
+  Future<void> _teardownRealtimeSubscriptions(SupabaseClient client) async {
+    final existing = _realtimeChannel;
+    _realtimeChannel = null;
+    if (existing != null) {
+      try {
+        await client.removeChannel(existing);
+      } catch (_) {}
+    }
+  }
+
+  void _startLiveSyncPolling() {
+    if (!SupabaseConfig.isLiveConnected) return;
+    _liveSyncTimer?.cancel();
+    _liveSyncTimer = Timer.periodic(const Duration(seconds: 8), (_) {
+      if (state.currentUser != null && !_syncInFlight) {
+        unawaited(syncFromSupabase(silent: true));
+      }
+    });
   }
 
   void _setupRealtimeSubscriptions(SupabaseClient client) {
     if (_realtimeChannel != null) return;
-    final channel = client.channel('labslot-realtime');
+    final channelName =
+        'labslot-realtime-${DateTime.now().millisecondsSinceEpoch}';
+    final channel = client.channel(channelName);
     const tables = [
       'profiles',
       'lab_rooms',
@@ -269,16 +583,23 @@ class LabSlotController extends Notifier<LabSlotState> {
   void _scheduleRealtimeSync() {
     _syncDebounce?.cancel();
     _syncDebounce = Timer(const Duration(milliseconds: 280), () {
-      unawaited(syncFromSupabase());
+      unawaited(syncFromSupabase(silent: true));
     });
   }
 
-  void _syncToCloud(Future<void> Function(SupabaseClient client) task) {
+  void _syncToCloud(
+    Future<void> Function(SupabaseClient client) task, {
+    String actionLabel = 'Cloud sync',
+  }) {
     final client = SupabaseConfig.clientOrNull;
     if (client == null || !SupabaseConfig.isLiveConnected) return;
     unawaited(
-      task(client).catchError((_) {
-        // Optimistic UI remains responsive; realtime/sync will reconcile
+      task(client).catchError((Object error) {
+        final detail = error is PostgrestException
+            ? error.message
+            : error.toString();
+        state = state.copyWith(lastSyncError: '$actionLabel failed: $detail');
+        _scheduleRealtimeSync();
       }),
     );
   }
@@ -300,23 +621,38 @@ class LabSlotController extends Notifier<LabSlotState> {
     );
 
     state = state.copyWith(auditLogs: [entry, ...state.auditLogs]);
-    _syncToCloud((client) async {
-      await client.from('audit_logs').upsert(entry.toMap());
-    });
+    _syncToCloud(
+      (client) async {
+        await client.from('audit_logs').insert(entry.toMap());
+      },
+      actionLabel: 'Audit log',
+    );
   }
 
-  Future<ActionResult> syncFromSupabase() async {
+  Future<ActionResult> syncFromSupabase({bool silent = false}) async {
     final client = SupabaseConfig.clientOrNull;
     if (client == null || !SupabaseConfig.isLiveConnected) {
       return const ActionResult.err('Supabase client is not initialized.');
     }
+    if (_syncInFlight) {
+      return const ActionResult.ok('Sync already in progress.');
+    }
 
-    state = state.copyWith(isSyncing: true);
+    _syncInFlight = true;
+    await _ensureLocalChatCacheLoaded();
+    if (!silent) {
+      state = state.copyWith(isSyncing: true);
+    }
     try {
-      // Trigger server-side 10-minute ghost-slot auto-release RPC if installed
-      try {
-        await client.rpc('release_expired_ghost_slots');
-      } catch (_) {}
+      // Trigger server-side 10-minute ghost-slot auto-release RPC periodically
+      final now = DateTime.now();
+      if (_lastGhostRpcAt == null ||
+          now.difference(_lastGhostRpcAt!) >= const Duration(seconds: 30)) {
+        _lastGhostRpcAt = now;
+        try {
+          await client.rpc('release_expired_ghost_slots');
+        } catch (_) {}
+      }
 
       final results = await Future.wait([
         client.from('profiles').select().order('created_at', ascending: true),
@@ -399,13 +735,17 @@ class LabSlotController extends Notifier<LabSlotState> {
     } catch (e) {
       state = state.copyWith(isSyncing: false);
       return ActionResult.err('Sync failed: $e');
+    } finally {
+      _syncInFlight = false;
     }
   }
 
   // ===========================================================================
-  // AUTH AND ROLE SWITCHING (Real Supabase Auth + 6-Digit Student ID Support)
+  // AUTH (Real Supabase Auth + 6-Digit Student ID Support)
   // ===========================================================================
+  @visibleForTesting
   void switchActiveAccount(String userId) {
+    if (SupabaseConfig.isLiveConnected) return;
     final match = state.users.where((u) => u.id == userId);
     if (match.isEmpty) return;
     state = state.copyWith(currentUser: match.first);
@@ -530,6 +870,12 @@ class LabSlotController extends Notifier<LabSlotState> {
           users: state.users.any((u) => u.id == profile.id)
               ? state.users
               : [profile, ...state.users],
+          clearLastSyncError: true,
+        );
+        await _activateLiveSyncForSession(
+          client,
+          res.session?.accessToken,
+          resubscribe: true,
         );
         await syncFromSupabase();
         return ActionResult.ok('Welcome back, ${profile.fullName}!');
@@ -689,6 +1035,12 @@ class LabSlotController extends Notifier<LabSlotState> {
             ...state.users.where((u) => u.id != newProfile.id),
           ],
           currentUser: newProfile,
+          clearLastSyncError: true,
+        );
+        await _activateLiveSyncForSession(
+          client,
+          authRes.session?.accessToken,
+          resubscribe: true,
         );
         _recordAuditLog(
           action: 'USER_REGISTERED',
@@ -742,10 +1094,21 @@ class LabSlotController extends Notifier<LabSlotState> {
   }
 
   void signOut() {
+    _liveSyncTimer?.cancel();
+    _liveSyncTimer = null;
     if (SupabaseConfig.isLiveConnected) {
-      unawaited(SupabaseConfig.clientOrNull?.auth.signOut());
+      final client = SupabaseConfig.clientOrNull;
+      if (client != null) {
+        unawaited(_teardownRealtimeSubscriptions(client));
+        unawaited(client.auth.signOut());
+      }
     }
-    state = state.copyWith(clearCurrentUser: true);
+    state = state.copyWith(
+      clearCurrentUser: true,
+      clearLastSyncError: true,
+      clearSelectedInboxTicket: true,
+      clearSelectedStudentTicket: true,
+    );
   }
 
   // ===========================================================================
@@ -875,10 +1238,12 @@ class LabSlotController extends Notifier<LabSlotState> {
 
     final updatedStation = updatedStations[stationIndex];
     _syncToCloud((client) async {
-      await client.from('profiles').upsert(user.toMap());
-      await client.from('pc_stations').upsert(updatedStation.toMap());
-      await client.from('bookings').upsert(newBooking.toMap());
-    });
+      await client.from('bookings').insert(newBooking.toMap());
+      await client
+          .from('pc_stations')
+          .update({'status': updatedStation.status.dbValue})
+          .eq('id', updatedStation.id);
+    }, actionLabel: 'Reservation');
 
     return ActionResult.ok(
       'Reserved ${station.stationNumber} in ${room.code}! Present QR pass ($qrCode) within 10 minutes.',
@@ -922,11 +1287,17 @@ class LabSlotController extends Notifier<LabSlotState> {
       (s) => s.id == booking.stationId,
     );
     _syncToCloud((client) async {
-      await client.from('bookings').upsert(updatedBooking.toMap());
+      await client
+          .from('bookings')
+          .update({'status': updatedBooking.status.dbValue})
+          .eq('id', updatedBooking.id);
       if (targetStation.isNotEmpty) {
-        await client.from('pc_stations').upsert(targetStation.first.toMap());
+        await client
+            .from('pc_stations')
+            .update({'status': targetStation.first.status.dbValue})
+            .eq('id', targetStation.first.id);
       }
-    });
+    }, actionLabel: 'Cancel booking');
 
     return ActionResult.ok(
       'Reservation for ${booking.stationNumber} has been cancelled and released.',
@@ -990,14 +1361,26 @@ class LabSlotController extends Notifier<LabSlotState> {
     );
     final penalizedUser = updatedUsers.where((u) => u.id == booking.studentId);
     _syncToCloud((client) async {
-      await client.from('bookings').upsert(expiredBooking.toMap());
+      await client
+          .from('bookings')
+          .update({'status': expiredBooking.status.dbValue})
+          .eq('id', expiredBooking.id);
       if (releasedStation.isNotEmpty) {
-        await client.from('pc_stations').upsert(releasedStation.first.toMap());
+        await client
+            .from('pc_stations')
+            .update({'status': releasedStation.first.status.dbValue})
+            .eq('id', releasedStation.first.id);
       }
       if (penalizedUser.isNotEmpty) {
-        await client.from('profiles').upsert(penalizedUser.first.toMap());
+        await client
+            .from('profiles')
+            .update({
+              'strike_count': penalizedUser.first.strikeCount,
+              'is_suspended': penalizedUser.first.isSuspended,
+            })
+            .eq('id', penalizedUser.first.id);
       }
-    });
+    }, actionLabel: 'Grace period expiry');
 
     return ActionResult.ok(
       '10-minute grace period expired: ${booking.stationNumber} auto-released to Available and +1 no-show strike recorded.',
@@ -1090,9 +1473,17 @@ class LabSlotController extends Notifier<LabSlotState> {
 
     final quarantinedStation = updatedStations[stationIdx];
     _syncToCloud((client) async {
-      await client.from('pc_stations').upsert(quarantinedStation.toMap());
-      await client.from('maintenance_tickets').upsert(ticket.toMap());
-    });
+      await client.from('maintenance_tickets').insert(ticket.toMap());
+      await client
+          .from('pc_stations')
+          .update({
+            'status': quarantinedStation.status.dbValue,
+            'is_defective': quarantinedStation.isDefective,
+            'defect_category': quarantinedStation.defectCategory,
+            'defect_notes': quarantinedStation.defectNotes,
+          })
+          .eq('id', quarantinedStation.id);
+    }, actionLabel: 'Defect report');
     _recordAuditLog(
       action: 'PC_QUARANTINED',
       details:
@@ -1105,13 +1496,184 @@ class LabSlotController extends Notifier<LabSlotState> {
   }
 
   // ===========================================================================
-  // STUDENT UC 5 AND CUSTODIAN UC 10: Relay and Manage Help Desk Messages
+  // STUDENT UC 5 AND CUSTODIAN UC 10: Ticket-Based Help Desk Messaging
   // ===========================================================================
+  void _markTicketViewedInternal({
+    required String viewerId,
+    required String ticketId,
+    DateTime? latestAt,
+  }) {
+    final now = DateTime.now();
+    final markAt =
+        (latestAt != null && latestAt.isAfter(now)) ? latestAt : now;
+    final key = '$viewerId::$ticketId';
+    final nextMap = {...state.viewedChatThreadsAt, key: markAt};
+    state = state.copyWith(viewedChatThreadsAt: nextMap);
+    unawaited(_persistViewedChatThreads(nextMap));
+  }
+
+  void markTicketViewed(String ticketId) {
+    final viewer = state.currentUser;
+    if (viewer == null) return;
+    final thread = state.chatMessages.where((m) => m.ticketId == ticketId);
+    if (thread.isEmpty) return;
+
+    final maxCreated = thread
+        .map((m) => m.createdAt)
+        .reduce((a, b) => a.isAfter(b) ? a : b);
+    _markTicketViewedInternal(
+      viewerId: viewer.id,
+      ticketId: ticketId,
+      latestAt: maxCreated,
+    );
+  }
+
+  void selectCustodianTicket(String? ticketId) {
+    if (ticketId == null) {
+      state = state.copyWith(clearSelectedInboxTicket: true);
+      return;
+    }
+    state = state.copyWith(selectedInboxTicketId: ticketId);
+    markTicketViewed(ticketId);
+  }
+
+  void selectStudentTicket(String? ticketId) {
+    if (ticketId == null) {
+      state = state.copyWith(clearSelectedStudentTicket: true);
+      return;
+    }
+    state = state.copyWith(selectedStudentTicketId: ticketId);
+    markTicketViewed(ticketId);
+  }
+
+  void selectCustodianChatThread(String studentId) {
+    final threads = state.buildTicketThreads(onlyForStudentId: studentId);
+    if (threads.isEmpty) return;
+    selectCustodianTicket(threads.first.ticketId);
+  }
+
+  void markActiveCustodianChatViewed() {
+    final selected = state.selectedInboxTicketId;
+    if (selected != null &&
+        state.chatMessages.any((m) => m.ticketId == selected)) {
+      markTicketViewed(selected);
+      return;
+    }
+    final activeThreads = state.buildTicketThreads(isResolved: false);
+    if (activeThreads.isEmpty) return;
+    selectCustodianTicket(activeThreads.first.ticketId);
+  }
+
+  void markStudentChatViewed() {
+    final viewer = state.currentUser;
+    if (viewer == null || viewer.role != UserRole.student) return;
+    final selected = state.selectedStudentTicketId;
+    if (selected != null &&
+        state.chatMessages.any(
+          (m) => m.ticketId == selected && m.studentId == viewer.id,
+        )) {
+      markTicketViewed(selected);
+      return;
+    }
+    final activeThreads = state.buildTicketThreads(
+      onlyForStudentId: viewer.id,
+      isResolved: false,
+    );
+    if (activeThreads.isEmpty) return;
+    markTicketViewed(activeThreads.first.ticketId);
+  }
+
+  ActionResult createSupportTicket({
+    required SupportTicketTopic topic,
+    required String title,
+    required String messageText,
+    String? roomId,
+    String? stationNumber,
+  }) {
+    final sender = state.currentUser;
+    if (sender == null) {
+      return const ActionResult.err('Authentication required.');
+    }
+    final trimmedMessage = messageText.trim();
+    if (trimmedMessage.isEmpty) {
+      return const ActionResult.err(
+        'Please describe your question or issue before starting the ticket.',
+      );
+    }
+    if (state.rooms.isEmpty) {
+      return const ActionResult.err(
+        'No computer laboratories exist yet. Please ask an Admin to create a lab room first.',
+      );
+    }
+
+    final cleanTitle = title.trim().isEmpty ? topic.label : title.trim();
+    final activeBooking = state.activeBookingForCurrentUser;
+    final room = roomId != null
+        ? state.rooms.firstWhere(
+            (r) => r.id == roomId,
+            orElse: () => state.selectedRoom ?? state.rooms.first,
+          )
+        : (activeBooking != null
+              ? state.rooms.firstWhere(
+                  (r) => r.id == activeBooking.roomId,
+                  orElse: () => state.rooms.first,
+                )
+              : (state.selectedRoom ?? state.rooms.first));
+
+    final effectiveStation = (stationNumber != null &&
+            stationNumber.trim().isNotEmpty)
+        ? stationNumber.trim()
+        : (activeBooking?.stationNumber ?? 'Desk Inquiry');
+
+    final ticketId = _nextId('tkt');
+    final msg = ChatMessage(
+      id: _nextId('msg'),
+      ticketId: ticketId,
+      ticketTopic: topic,
+      ticketTitle: cleanTitle,
+      bookingId: activeBooking?.id,
+      roomId: room.id,
+      roomName: room.name,
+      stationNumber: effectiveStation,
+      studentId: sender.id,
+      studentName: sender.fullName,
+      senderId: sender.id,
+      senderName: sender.fullName,
+      senderRole: sender.role,
+      message: trimmedMessage,
+      isResolved: false,
+      createdAt: DateTime.now(),
+    );
+
+    state = state.copyWith(
+      chatMessages: [...state.chatMessages, msg],
+      selectedStudentTicketId: ticketId,
+    );
+
+    _markTicketViewedInternal(
+      viewerId: sender.id,
+      ticketId: ticketId,
+      latestAt: msg.createdAt,
+    );
+
+    _syncToCloud((client) async {
+      await client.from('chat_messages').insert(msg.toMap());
+    }, actionLabel: 'Create ticket');
+    _recordAuditLog(
+      action: 'SUPPORT_TICKET_CREATED',
+      details: '[${topic.shortLabel}] "$cleanTitle" (${room.code} • $effectiveStation)',
+    );
+    return ActionResult.ok('Support ticket "$cleanTitle" created.');
+  }
+
   ActionResult sendHelpDeskMessage({
     required String messageText,
+    String? ticketId,
     String? targetStudentId,
     String? targetRoomId,
     String? targetStationNumber,
+    SupportTicketTopic? topic,
+    String? title,
   }) {
     final sender = state.currentUser;
     if (sender == null) {
@@ -1127,10 +1689,46 @@ class LabSlotController extends Notifier<LabSlotState> {
       );
     }
 
+    ChatMessage? existingAnchor;
+    if (ticketId != null && ticketId.isNotEmpty) {
+      final matches = state.chatMessages.where((m) => m.ticketId == ticketId);
+      if (matches.isNotEmpty) {
+        existingAnchor = matches.first;
+      }
+    }
+
     final activeBooking = state.activeBookingForCurrentUser;
-    final room = targetRoomId != null
+    final String effectiveStudentId =
+        existingAnchor?.studentId ?? targetStudentId ?? sender.id;
+    final studentProfile = state.users.firstWhere(
+      (u) => u.id == effectiveStudentId,
+      orElse: () => sender,
+    );
+
+    if (existingAnchor == null && ticketId == null) {
+      final openForStudent = state.buildTicketThreads(
+        onlyForStudentId: studentProfile.id,
+        isResolved: false,
+      );
+      if (openForStudent.isNotEmpty) {
+        existingAnchor = openForStudent.first.firstMessage;
+      }
+    }
+
+    final effectiveTicketId =
+        existingAnchor?.ticketId ?? ticketId ?? _nextId('tkt');
+    final effectiveTopic =
+        existingAnchor?.ticketTopic ?? topic ?? SupportTicketTopic.generalQuestion;
+    final effectiveTitle =
+        existingAnchor?.ticketTitle ??
+        ((title != null && title.trim().isNotEmpty)
+            ? title.trim()
+            : effectiveTopic.label);
+
+    final effectiveRoomId = existingAnchor?.roomId ?? targetRoomId;
+    final room = effectiveRoomId != null
         ? state.rooms.firstWhere(
-            (r) => r.id == targetRoomId,
+            (r) => r.id == effectiveRoomId,
             orElse: () => state.selectedRoom ?? state.rooms.first,
           )
         : (activeBooking != null
@@ -1140,24 +1738,23 @@ class LabSlotController extends Notifier<LabSlotState> {
                 )
               : (state.selectedRoom ?? state.rooms.first));
 
-    final studentProfile = targetStudentId != null
-        ? state.users.firstWhere(
-            (u) => u.id == targetStudentId,
-            orElse: () => sender,
-          )
-        : sender;
-
     final stationNum =
-        targetStationNumber ?? activeBooking?.stationNumber ?? 'Desk Inquiry';
+        existingAnchor?.stationNumber ??
+        targetStationNumber ??
+        activeBooking?.stationNumber ??
+        'Desk Inquiry';
 
     final msg = ChatMessage(
       id: _nextId('msg'),
-      bookingId: activeBooking?.id,
+      ticketId: effectiveTicketId,
+      ticketTopic: effectiveTopic,
+      ticketTitle: effectiveTitle,
+      bookingId: existingAnchor?.bookingId ?? activeBooking?.id,
       roomId: room.id,
-      roomName: room.name,
+      roomName: existingAnchor?.roomName ?? room.name,
       stationNumber: stationNum,
       studentId: studentProfile.id,
-      studentName: studentProfile.fullName,
+      studentName: existingAnchor?.studentName ?? studentProfile.fullName,
       senderId: sender.id,
       senderName: sender.fullName,
       senderRole: sender.role,
@@ -1166,40 +1763,131 @@ class LabSlotController extends Notifier<LabSlotState> {
       createdAt: DateTime.now(),
     );
 
-    // If student sends a new follow-up message, reopen thread if resolved
     final updatedChats = state.chatMessages.map((m) {
-      if (sender.role == UserRole.student && m.studentId == studentProfile.id) {
-        return m.copyWith(isResolved: false);
+      if (m.ticketId == effectiveTicketId && m.isResolved) {
+        return m.copyWith(isResolved: false, clearResolution: true);
       }
       return m;
     }).toList();
 
-    state = state.copyWith(chatMessages: [...updatedChats, msg]);
+    state = state.copyWith(
+      chatMessages: [...updatedChats, msg],
+      selectedInboxTicketId: sender.role != UserRole.student
+          ? effectiveTicketId
+          : state.selectedInboxTicketId,
+      selectedStudentTicketId: sender.role == UserRole.student
+          ? effectiveTicketId
+          : state.selectedStudentTicketId,
+    );
+
+    _markTicketViewedInternal(
+      viewerId: sender.id,
+      ticketId: effectiveTicketId,
+      latestAt: msg.createdAt,
+    );
+
     _syncToCloud((client) async {
-      await client.from('chat_messages').upsert(msg.toMap());
-    });
+      await client
+          .from('chat_messages')
+          .update({
+            'is_resolved': false,
+            'resolved_at': null,
+            'resolved_by_name': null,
+          })
+          .eq('ticket_id', effectiveTicketId)
+          .eq('is_resolved', true);
+      await client.from('chat_messages').insert(msg.toMap());
+    }, actionLabel: 'Send message');
     return const ActionResult.ok('Support message sent.');
   }
 
-  ActionResult resolveHelpDeskThread(String studentId) {
+  ActionResult resolveSupportTicket(String ticketId) {
+    final matches = state.chatMessages.where((m) => m.ticketId == ticketId);
+    if (matches.isEmpty) {
+      return const ActionResult.err('Support ticket not found.');
+    }
+    final now = DateTime.now();
+    final resolverName = state.currentUser?.fullName ?? 'Laboratory Custodian';
+    final anchor = matches.first;
+
     final updated = state.chatMessages.map((m) {
-      if (m.studentId == studentId) {
-        return m.copyWith(isResolved: true);
+      if (m.ticketId == ticketId) {
+        return m.copyWith(
+          isResolved: true,
+          resolvedAt: now,
+          resolvedByName: resolverName,
+        );
       }
       return m;
     }).toList();
 
     state = state.copyWith(chatMessages: updated);
+    if (state.currentUser != null) {
+      markTicketViewed(ticketId);
+    }
+
     _syncToCloud((client) async {
       await client
           .from('chat_messages')
-          .update({'is_resolved': true})
-          .eq('student_id', studentId);
-    });
+          .update({
+            'is_resolved': true,
+            'resolved_at': now.toUtc().toIso8601String(),
+            'resolved_by_name': resolverName,
+          })
+          .eq('ticket_id', ticketId);
+    }, actionLabel: 'Resolve ticket');
     _recordAuditLog(
       action: 'CHAT_RESOLVED',
-      details: 'Marked help desk thread resolved for student $studentId',
+      details:
+          'Resolved ticket "${anchor.ticketTitle}" for ${anchor.studentName}',
     );
+    return ActionResult.ok('Ticket "${anchor.ticketTitle}" marked as resolved.');
+  }
+
+  ActionResult reopenSupportTicket(String ticketId) {
+    final matches = state.chatMessages.where((m) => m.ticketId == ticketId);
+    if (matches.isEmpty) {
+      return const ActionResult.err('Support ticket not found.');
+    }
+    final anchor = matches.first;
+    final updated = state.chatMessages.map((m) {
+      if (m.ticketId == ticketId) {
+        return m.copyWith(isResolved: false, clearResolution: true);
+      }
+      return m;
+    }).toList();
+
+    state = state.copyWith(chatMessages: updated);
+
+    _syncToCloud((client) async {
+      await client
+          .from('chat_messages')
+          .update({
+            'is_resolved': false,
+            'resolved_at': null,
+            'resolved_by_name': null,
+          })
+          .eq('ticket_id', ticketId);
+    }, actionLabel: 'Reopen ticket');
+    _recordAuditLog(
+      action: 'CHAT_REOPENED',
+      details:
+          'Reopened ticket "${anchor.ticketTitle}" for ${anchor.studentName}',
+    );
+    return ActionResult.ok('Reopened ticket "${anchor.ticketTitle}".');
+  }
+
+  ActionResult resolveHelpDeskThread(String studentId) {
+    final openTickets = state.buildTicketThreads(
+      onlyForStudentId: studentId,
+      isResolved: false,
+    );
+    if (openTickets.isEmpty) {
+      return const ActionResult.ok('Help desk thread marked as resolved.');
+    }
+    for (final t in openTickets) {
+      resolveSupportTicket(t.ticketId);
+    }
     return const ActionResult.ok('Help desk thread marked as resolved.');
   }
 
@@ -1257,13 +1945,22 @@ class LabSlotController extends Notifier<LabSlotState> {
 
     final checkedInBooking = updatedBookings[idx];
     _syncToCloud((client) async {
-      await client.from('bookings').upsert(checkedInBooking.toMap());
+      await client
+          .from('bookings')
+          .update({
+            'status': checkedInBooking.status.dbValue,
+            'check_in_time': checkedInBooking.checkInTime
+                ?.toUtc()
+                .toIso8601String(),
+          })
+          .eq('id', checkedInBooking.id);
       if (stationIdx != -1) {
         await client
             .from('pc_stations')
-            .upsert(updatedStations[stationIdx].toMap());
+            .update({'status': updatedStations[stationIdx].status.dbValue})
+            .eq('id', updatedStations[stationIdx].id);
       }
-    });
+    }, actionLabel: 'Check-in');
     _recordAuditLog(
       action: 'STUDENT_CHECK_IN',
       details: 'Checked in ${booking.studentName} at ${booking.stationNumber}',
@@ -1314,11 +2011,22 @@ class LabSlotController extends Notifier<LabSlotState> {
       (s) => s.id == booking.stationId,
     );
     _syncToCloud((client) async {
-      await client.from('bookings').upsert(completedBooking.toMap());
+      await client
+          .from('bookings')
+          .update({
+            'status': completedBooking.status.dbValue,
+            'check_out_time': completedBooking.checkOutTime
+                ?.toUtc()
+                .toIso8601String(),
+          })
+          .eq('id', completedBooking.id);
       if (freedStation.isNotEmpty) {
-        await client.from('pc_stations').upsert(freedStation.first.toMap());
+        await client
+            .from('pc_stations')
+            .update({'status': freedStation.first.status.dbValue})
+            .eq('id', freedStation.first.id);
       }
-    });
+    }, actionLabel: 'Check-out');
     _recordAuditLog(
       action: 'STUDENT_CHECK_OUT',
       details:
@@ -1375,18 +2083,32 @@ class LabSlotController extends Notifier<LabSlotState> {
         .where((s) => affectedStationIds.contains(s.id))
         .toList();
     _syncToCloud((client) async {
-      await client.from('lab_rooms').upsert(updatedRoom.toMap());
-      if (cancelledBookings.isNotEmpty) {
+      await client
+          .from('lab_rooms')
+          .update({
+            'code': updatedRoom.code,
+            'name': updatedRoom.name,
+            'building_floor': updatedRoom.buildingFloor,
+            'status': updatedRoom.status.dbValue,
+            'total_capacity': updatedRoom.totalCapacity,
+            'open_time': updatedRoom.openTime,
+            'close_time': updatedRoom.closeTime,
+            'current_subject_note': updatedRoom.currentSubjectNote,
+          })
+          .eq('id', updatedRoom.id);
+      for (final cancelled in cancelledBookings) {
         await client
             .from('bookings')
-            .upsert(cancelledBookings.map((b) => b.toMap()).toList());
+            .update({'status': cancelled.status.dbValue})
+            .eq('id', cancelled.id);
       }
-      if (releasedStations.isNotEmpty) {
+      for (final station in releasedStations) {
         await client
             .from('pc_stations')
-            .upsert(releasedStations.map((s) => s.toMap()).toList());
+            .update({'status': station.status.dbValue})
+            .eq('id', station.id);
       }
-    });
+    }, actionLabel: 'Room update');
 
     return cancelledBookings.length;
   }
@@ -1486,11 +2208,27 @@ class LabSlotController extends Notifier<LabSlotState> {
       (s) => s.id == ticket.stationId,
     );
     _syncToCloud((client) async {
-      await client.from('maintenance_tickets').upsert(resolvedTicket.toMap());
+      await client
+          .from('maintenance_tickets')
+          .update({
+            'is_resolved': true,
+            'repair_notes': resolvedTicket.repairNotes,
+            'resolved_by_name': resolvedTicket.resolvedByName,
+            'resolved_at': resolvedTicket.resolvedAt?.toUtc().toIso8601String(),
+          })
+          .eq('id', resolvedTicket.id);
       if (restoredStation.isNotEmpty) {
-        await client.from('pc_stations').upsert(restoredStation.first.toMap());
+        await client
+            .from('pc_stations')
+            .update({
+              'status': restoredStation.first.status.dbValue,
+              'is_defective': false,
+              'defect_category': null,
+              'defect_notes': null,
+            })
+            .eq('id', restoredStation.first.id);
       }
-    });
+    }, actionLabel: 'Resolve maintenance');
     _recordAuditLog(
       action: 'MAINTENANCE_RESOLVED',
       details:
@@ -1558,11 +2296,11 @@ class LabSlotController extends Notifier<LabSlotState> {
     );
 
     _syncToCloud((client) async {
-      await client.from('lab_rooms').upsert(newRoom.toMap());
+      await client.from('lab_rooms').insert(newRoom.toMap());
       await client
           .from('pc_stations')
-          .upsert(newStations.map((s) => s.toMap()).toList());
-    });
+          .insert(newStations.map((s) => s.toMap()).toList());
+    }, actionLabel: 'Create lab room');
     _recordAuditLog(
       action: 'ROOM_CREATED',
       details:
@@ -1736,9 +2474,12 @@ class LabSlotController extends Notifier<LabSlotState> {
     _syncToCloud((client) async {
       await client.from('pc_stations').delete().eq('id', stationId);
       if (updatedRoom != null) {
-        await client.from('lab_rooms').upsert(updatedRoom!.toMap());
+        await client
+            .from('lab_rooms')
+            .update({'total_capacity': updatedRoom!.totalCapacity})
+            .eq('id', updatedRoom!.id);
       }
-    });
+    }, actionLabel: 'Delete PC station');
     _recordAuditLog(
       action: 'PC_DELETED',
       details: 'Removed ${station.stationNumber} from ${updatedRoom?.code ?? station.roomId}',
@@ -1785,8 +2526,16 @@ class LabSlotController extends Notifier<LabSlotState> {
       state = state.copyWith(stations: updatedStations);
       final target = updatedStations[existingIdx];
       _syncToCloud((client) async {
-        await client.from('pc_stations').upsert(target.toMap());
-      });
+        await client
+            .from('pc_stations')
+            .update({
+              'cpu': target.cpu,
+              'ram_gb': target.ramGb,
+              'gpu': target.gpu,
+              'installed_software': target.installedSoftware,
+            })
+            .eq('id', target.id);
+      }, actionLabel: 'Update workstation');
       _recordAuditLog(
         action: 'PC_UPDATED',
         details: 'Updated specs for $cleanNumber in room $roomId',
@@ -1820,11 +2569,14 @@ class LabSlotController extends Notifier<LabSlotState> {
 
       state = state.copyWith(rooms: updatedRooms, stations: updatedStations);
       _syncToCloud((client) async {
-        await client.from('pc_stations').upsert(newStation.toMap());
+        await client.from('pc_stations').insert(newStation.toMap());
         if (updatedRoom != null) {
-          await client.from('lab_rooms').upsert(updatedRoom!.toMap());
+          await client
+              .from('lab_rooms')
+              .update({'total_capacity': updatedRoom!.totalCapacity})
+              .eq('id', updatedRoom!.id);
         }
-      });
+      }, actionLabel: 'Add workstation');
       _recordAuditLog(
         action: 'PC_ADDED',
         details: 'Added workstation $cleanNumber to room $roomId',
@@ -1854,8 +2606,14 @@ class LabSlotController extends Notifier<LabSlotState> {
     state = state.copyWith(users: updatedUsers, currentUser: updatedCurrent);
     final targetUser = updatedUsers[idx];
     _syncToCloud((client) async {
-      await client.from('profiles').upsert(targetUser.toMap());
-    });
+      await client
+          .from('profiles')
+          .update({
+            'role': targetUser.role.dbValue,
+            'student_id_number': targetUser.studentIdNumber,
+          })
+          .eq('id', targetUser.id);
+    }, actionLabel: 'Update user role');
     _recordAuditLog(
       action: 'ROLE_UPDATED',
       details: 'Assigned role "${newRole.label}" to ${targetUser.fullName}',
@@ -1885,8 +2643,14 @@ class LabSlotController extends Notifier<LabSlotState> {
     state = state.copyWith(users: updatedUsers, currentUser: updatedCurrent);
     final targetUser = updatedUsers[idx];
     _syncToCloud((client) async {
-      await client.from('profiles').upsert(targetUser.toMap());
-    });
+      await client
+          .from('profiles')
+          .update({
+            'strike_count': targetUser.strikeCount,
+            'is_suspended': targetUser.isSuspended,
+          })
+          .eq('id', targetUser.id);
+    }, actionLabel: 'Update strikes');
     _recordAuditLog(
       action: 'STRIKES_UPDATED',
       details:
