@@ -220,6 +220,9 @@ void main() {
         courseworkTag: 'Flutter',
       );
       expect(bookRes.success, isTrue);
+      expect(container.read(labSlotProvider).unreadBookingPassCount, 1);
+      controller.markStudentBookingPassViewed();
+      expect(container.read(labSlotProvider).unreadBookingPassCount, 0);
       final booking1 = container
           .read(labSlotProvider)
           .activeBookingForCurrentUser!;
@@ -229,6 +232,11 @@ void main() {
         bookingId: booking1.id,
       );
       expect(checkInRes.success, isTrue);
+      // Status change (reserved -> checkedIn) re-triggers badge until viewed again
+      controller.switchActiveAccount(student1Id);
+      expect(container.read(labSlotProvider).unreadBookingPassCount, 1);
+      controller.markStudentBookingPassViewed();
+      expect(container.read(labSlotProvider).unreadBookingPassCount, 0);
 
       // Student 2 cannot sabotage/quarantine Student 1's currently occupied PC-01
       controller.switchActiveAccount(student2Id);
@@ -299,6 +307,49 @@ void main() {
       );
 
       controller.switchActiveAccount(custodianId);
+      expect(container.read(labSlotProvider).unreadCustodianThreadsCount, 2);
+      controller.selectCustodianChatThread(student1Id);
+      expect(container.read(labSlotProvider).unreadCustodianThreadsCount, 1);
+      controller.selectCustodianChatThread(student2Id);
+      expect(container.read(labSlotProvider).unreadCustodianThreadsCount, 0);
+      controller.sendHelpDeskMessage(
+        messageText: 'Reply to Student 1',
+        targetStudentId: student1Id,
+      );
+      controller.switchActiveAccount(student1Id);
+      expect(container.read(labSlotProvider).unreadStudentChatCount, 1);
+      controller.markStudentChatViewed();
+      expect(container.read(labSlotProvider).unreadStudentChatCount, 0);
+
+      // Multi-ticket creation, selective resolution, and per-role History visibility
+      final techTicketRes = controller.createSupportTicket(
+        topic: SupportTicketTopic.technicalIssue,
+        title: 'Mouse not clicking',
+        messageText: 'Left click unresponsive on PC-01',
+      );
+      expect(techTicketRes.success, isTrue);
+      final techTicketId = container
+          .read(labSlotProvider)
+          .selectedStudentTicketId!;
+
+      controller.switchActiveAccount(custodianId);
+      final resolveTicketRes = controller.resolveSupportTicket(techTicketId);
+      expect(resolveTicketRes.success, isTrue);
+
+      final s1History = container
+          .read(labSlotProvider)
+          .buildTicketThreads(onlyForStudentId: student1Id, isResolved: true);
+      final s2History = container
+          .read(labSlotProvider)
+          .buildTicketThreads(onlyForStudentId: student2Id, isResolved: true);
+      final custodianHistory = container
+          .read(labSlotProvider)
+          .buildTicketThreads(isResolved: true);
+      expect(s1History.length, 1);
+      expect(s1History.first.resolvedByName, 'Engr. Ramon');
+      expect(s2History, isEmpty);
+      expect(custodianHistory.length, 1);
+
       controller.resolveHelpDeskThread(student1Id);
       final s1Msgs = container
           .read(labSlotProvider)
@@ -440,13 +491,21 @@ void main() {
       // App starts on LoginScreen (no auto-logged-in hardcoded user, no design label badge)
       expect(find.byKey(const Key('login-email-field')), findsOneWidget);
       expect(find.byKey(const Key('login-password-field')), findsOneWidget);
+      expect(
+        find.byKey(const Key('signup-confirm-password-field')),
+        findsNothing,
+      );
       expect(find.textContaining('Design 2'), findsNothing);
 
-      // Switch to Create Account: Account Role dropdown is removed; Course & Email Address labels are shown
+      // Switch to Create Account: Account Role dropdown is removed; Course, Email Address & Confirm Password are shown
       await tester.tap(find.text('Create Account'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('signup-role-dropdown')), findsNothing);
       expect(find.byKey(const Key('signup-id-field')), findsOneWidget);
+      expect(
+        find.byKey(const Key('signup-confirm-password-field')),
+        findsOneWidget,
+      );
       expect(find.text('Course'), findsOneWidget);
       expect(find.text('Email Address'), findsOneWidget);
 
@@ -463,6 +522,29 @@ void main() {
         find.byKey(const Key('login-password-field')),
         'password123',
       );
+      // Verify mismatched password is rejected before signing up
+      await tester.ensureVisible(
+        find.byKey(const Key('signup-confirm-password-field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('signup-confirm-password-field')),
+        'password999',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Passwords do not match.'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('sign-in-button')));
+      await tester.tap(find.byKey(const Key('sign-in-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('signup-fullname-field')), findsOneWidget);
+
+      // Enter matching confirmation password and create account
+      await tester.enterText(
+        find.byKey(const Key('signup-confirm-password-field')),
+        'password123',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Passwords match'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('sign-in-button')));
       await tester.tap(find.byKey(const Key('sign-in-button')));
       await tester.pumpAndSettle();
 
@@ -476,10 +558,12 @@ void main() {
           .updateUserRole(elenaId, UserRole.admin);
       await tester.pumpAndSettle();
 
-      // Inside Admin LabSlotShell (user email/name removed from top-left header)
+      // Inside Admin LabSlotShell (no top-left name, no quick account switcher, sync button shown)
       expect(find.text('LabSlot'), findsOneWidget);
       expect(find.text('Admin'), findsOneWidget);
       expect(find.text('Dr. Elena'), findsNothing);
+      expect(find.byKey(const Key('actor-switcher-menu')), findsNothing);
+      expect(find.byKey(const Key('sync-data-button')), findsOneWidget);
       expect(find.text('Lab Inventory'), findsOneWidget);
       expect(find.text('Users'), findsOneWidget);
       expect(find.text('Reports'), findsOneWidget);
@@ -571,6 +655,14 @@ void main() {
         find.byKey(const Key('login-password-field')),
         'password123',
       );
+      await tester.ensureVisible(
+        find.byKey(const Key('signup-confirm-password-field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('signup-confirm-password-field')),
+        'password123',
+      );
+      await tester.ensureVisible(find.byKey(const Key('sign-in-button')));
       await tester.tap(find.byKey(const Key('sign-in-button')));
       await tester.pumpAndSettle();
 
@@ -597,24 +689,57 @@ void main() {
       await tester.tap(find.byKey(const Key('confirm-booking-button')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('grace-countdown-text')), findsOneWidget);
+      expect(container.read(labSlotProvider).unreadBookingPassCount, 0);
 
-      // Send Help Chat message (verify active station tag badge)
+      // Open Help Chat -> create categorized support ticket -> reply inside ticket chat
       await tester.tap(find.text('Help Chat'));
       await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('student-new-ticket-button')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('student-ticket-segment-toggle')),
+        findsOneWidget,
+      );
+      ScaffoldMessenger.of(
+        tester.element(find.byKey(const Key('student-new-ticket-button'))),
+      ).clearSnackBars();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('student-new-ticket-button')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('ticket-topic-software_access')),
+      );
+      await tester.tap(find.byKey(const Key('ticket-topic-software_access')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('ticket-initial-message-field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('ticket-initial-message-field')),
+        'Need help with Flutter SDK',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('create-ticket-submit-button')),
+      );
+      await tester.tap(find.byKey(const Key('create-ticket-submit-button')));
+      await tester.pumpAndSettle();
+
       expect(
         find.byKey(const Key('student-chat-station-tag')),
         findsOneWidget,
       );
-      ScaffoldMessenger.of(
-        tester.element(find.byKey(const Key('student-chat-send-button'))),
-      ).clearSnackBars();
-      await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const Key('student-chat-input')),
-        'Need help with Flutter SDK',
+        'Also need emulator admin privileges',
       );
       await tester.tap(find.byKey(const Key('student-chat-send-button')));
       await tester.pumpAndSettle();
+      final marcoTicketId = container
+          .read(labSlotProvider)
+          .selectedStudentTicketId!;
 
       // Sign out, register Engr. Ramon without ID, then promote to Custodian
       await tester.tap(find.byKey(const Key('sign-out-button')));
@@ -634,6 +759,14 @@ void main() {
         find.byKey(const Key('login-password-field')),
         'password123',
       );
+      await tester.ensureVisible(
+        find.byKey(const Key('signup-confirm-password-field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('signup-confirm-password-field')),
+        'password123',
+      );
+      await tester.ensureVisible(find.byKey(const Key('sign-in-button')));
       await tester.tap(find.byKey(const Key('sign-in-button')));
       await tester.pumpAndSettle();
 
@@ -647,6 +780,10 @@ void main() {
       expect(find.text('Check-In'), findsOneWidget);
       expect(find.text('Maintenance'), findsOneWidget);
       expect(find.text('Help Inbox'), findsOneWidget);
+      expect(
+        find.byKey(const Key('custodian-open-qr-scanner-button')),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const Key('custodian-desk-segment-toggle')),
         findsOneWidget,
@@ -681,10 +818,43 @@ void main() {
           );
       await tester.pumpAndSettle();
 
+      expect(container.read(labSlotProvider).unreadCustodianThreadsCount, 1);
       await tester.tap(find.text('Help Inbox'));
       await tester.pumpAndSettle();
+      // Messenger inbox list renders search, Active/History switcher, problem filter & Marco's ticket
+      expect(
+        find.byKey(const Key('custodian-inbox-search-field')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('custodian-inbox-segment-toggle')),
+        findsOneWidget,
+      );
+      final softwareFilterChip = find.byKey(
+        const Key('custodian-topic-filter-software_access'),
+      );
+      expect(softwareFilterChip, findsOneWidget);
+      await tester.ensureVisible(softwareFilterChip);
+      await tester.pumpAndSettle();
+      await tester.tap(softwareFilterChip);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key('custodian-ticket-tile-$marcoTicketId')));
+      await tester.pumpAndSettle();
+      expect(container.read(labSlotProvider).unreadCustodianThreadsCount, 0);
       expect(
         find.byKey(const Key('resolve-chat-thread-button')),
+        findsOneWidget,
+      );
+
+      // Resolve Marco's ticket and verify it appears under Custodian History
+      await tester.tap(find.byKey(const Key('resolve-chat-thread-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('custodian-chat-back-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('History (1)'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(Key('custodian-ticket-tile-$marcoTicketId')),
         findsOneWidget,
       );
 
