@@ -31,6 +31,42 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
       return const SizedBox.shrink();
     }
 
+    ref.listen<LabSlotState>(labSlotProvider, (prev, next) {
+      final syncErr = next.lastSyncError;
+      if (syncErr != null && syncErr != prev?.lastSyncError && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(syncErr),
+            backgroundColor: AppTheme.reservedRed,
+          ),
+        );
+        Future.microtask(controller.clearSyncError);
+      }
+
+      final viewer = next.currentUser;
+      if (viewer == null) return;
+      if (viewer.role == UserRole.student &&
+          _selectedIndex == 1 &&
+          next.unreadBookingPassCount > 0) {
+        Future.microtask(controller.markStudentBookingPassViewed);
+      }
+      if (_selectedIndex != 2) return;
+      final chatsChanged =
+          (prev?.chatMessages.length ?? -1) != next.chatMessages.length;
+      if (!chatsChanged) return;
+      if (viewer.role == UserRole.custodian &&
+          next.selectedInboxTicketId != null) {
+        Future.microtask(
+          () => controller.markTicketViewed(next.selectedInboxTicketId!),
+        );
+      } else if (viewer.role == UserRole.student &&
+          next.selectedStudentTicketId != null) {
+        Future.microtask(
+          () => controller.markTicketViewed(next.selectedStudentTicketId!),
+        );
+      }
+    });
+
     final navItems = _buildNavItemsForRole(user.role, state);
     final safeIndex = _selectedIndex >= navItems.length ? 0 : _selectedIndex;
     final roleAccent = _roleColor(user.role);
@@ -101,83 +137,41 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
           ],
         ),
         actions: [
-          PopupMenuButton<String>(
-            key: const Key('actor-switcher-menu'),
-            tooltip: 'Switch Account',
+          IconButton(
+            key: const Key('sync-data-button'),
+            tooltip: 'Refresh Live Data',
+            onPressed: state.isSyncing
+                ? null
+                : () async {
+                    final res = await controller.syncFromSupabase();
+                    if (!context.mounted) return;
+                    if (!res.success) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(res.message),
+                          backgroundColor: AppTheme.reservedRed,
+                        ),
+                      );
+                    }
+                  },
             icon: Container(
               padding: const EdgeInsets.all(7.5),
               decoration: BoxDecoration(
                 color: AppTheme.cardElevated,
                 borderRadius: BorderRadius.circular(11),
               ),
-              child: const Icon(
-                Icons.switch_account_rounded,
-                size: 18,
-                color: AppTheme.textPrimary,
-              ),
+              child: state.isSyncing
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(
+                      Icons.sync_rounded,
+                      size: 18,
+                      color: AppTheme.textPrimary,
+                    ),
             ),
-            onSelected: (userId) {
-              setState(() => _selectedIndex = 0);
-              controller.switchActiveAccount(userId);
-            },
-            itemBuilder: (context) => [
-              const PopupMenuItem<String>(
-                enabled: false,
-                child: Text(
-                  'REGISTERED ACCOUNTS',
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.7,
-                    color: AppTheme.primaryBlue,
-                  ),
-                ),
-              ),
-              const PopupMenuDivider(),
-              ...state.users.map(
-                (u) => PopupMenuItem<String>(
-                  value: u.id,
-                  child: Row(
-                    children: [
-                      Icon(
-                        u.id == user.id
-                            ? Icons.radio_button_checked
-                            : Icons.person_outline,
-                        size: 18,
-                        color: _roleColor(u.role),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              u.fullName,
-                              style: TextStyle(
-                                fontWeight: u.id == user.id
-                                    ? FontWeight.w800
-                                    : FontWeight.w600,
-                                fontSize: 13,
-                                color: AppTheme.textPrimary,
-                              ),
-                            ),
-                            Text(
-                              u.role == UserRole.student
-                                  ? '${u.role.label} • ID: ${u.studentIdNumber ?? "None"} • Strikes: ${u.strikeCount}/3'
-                                  : u.role.label,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: AppTheme.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
           ),
           IconButton(
             key: const Key('sign-out-button'),
@@ -224,6 +218,17 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
           onDestinationSelected: (idx) {
             ScaffoldMessenger.of(context).clearSnackBars();
             setState(() => _selectedIndex = idx);
+            if (user.role == UserRole.custodian &&
+                idx == 2 &&
+                state.selectedInboxTicketId != null) {
+              controller.markTicketViewed(state.selectedInboxTicketId!);
+            } else if (user.role == UserRole.student && idx == 1) {
+              controller.markStudentBookingPassViewed();
+            } else if (user.role == UserRole.student &&
+                idx == 2 &&
+                state.selectedStudentTicketId != null) {
+              controller.markTicketViewed(state.selectedStudentTicketId!);
+            }
           },
           destinations: navItems
               .map(
@@ -263,28 +268,31 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
   List<_RoleNavItem> _buildNavItemsForRole(UserRole role, LabSlotState state) {
     switch (role) {
       case UserRole.student:
-        final hasActivePass = state.activeBookingForCurrentUser != null;
         return [
           _RoleNavItem(
             label: 'Labs',
             icon: Icons.grid_view_outlined,
             selectedIcon: Icons.grid_view_rounded,
             page: StudentLabsTab(
-              onBookedNavigateToPass: () => setState(() => _selectedIndex = 1),
+              onBookedNavigateToPass: () {
+                setState(() => _selectedIndex = 1);
+                ref.read(labSlotProvider.notifier).markStudentBookingPassViewed();
+              },
             ),
           ),
           _RoleNavItem(
             label: 'Booking Pass',
             icon: Icons.qr_code_2_outlined,
             selectedIcon: Icons.qr_code_2_rounded,
-            badgeCount: hasActivePass ? 1 : 0,
+            badgeCount: state.unreadBookingPassCount,
             page: const StudentBookingPassTab(),
           ),
-          const _RoleNavItem(
+          _RoleNavItem(
             label: 'Help Chat',
             icon: Icons.support_agent_outlined,
             selectedIcon: Icons.support_agent_rounded,
-            page: StudentHelpDeskChatTab(),
+            badgeCount: state.unreadStudentChatCount,
+            page: const StudentHelpDeskChatTab(),
           ),
         ];
 
@@ -292,11 +300,6 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
         final pendingQueueCount = state.pendingCheckInBookings.length;
         final openTicketsCount = state.maintenanceTickets
             .where((t) => !t.isResolved)
-            .length;
-        final unresolvedThreadsCount = state.chatMessages
-            .where((m) => !m.isResolved)
-            .map((m) => m.studentId)
-            .toSet()
             .length;
 
         return [
@@ -318,7 +321,7 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
             label: 'Help Inbox',
             icon: Icons.forum_outlined,
             selectedIcon: Icons.forum_rounded,
-            badgeCount: unresolvedThreadsCount,
+            badgeCount: state.unreadCustodianThreadsCount,
             page: const CustodianHelpDeskInboxTab(),
           ),
         ];
