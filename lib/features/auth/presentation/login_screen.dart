@@ -17,12 +17,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _identifierController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _confirmPasswordController = TextEditingController();
   final _fullNameController = TextEditingController();
   final _studentIdController = TextEditingController();
   final _departmentController = TextEditingController();
 
   bool _isSignUpMode = false;
   bool _obscurePassword = true;
+  bool _obscureConfirmPassword = true;
+  bool _showConfirmErrorOnEmpty = false;
   bool _isLoading = false;
 
   @override
@@ -30,14 +33,61 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     _identifierController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
+    _confirmPasswordController.dispose();
     _fullNameController.dispose();
     _studentIdController.dispose();
     _departmentController.dispose();
     super.dispose();
   }
 
+  String? get _confirmPasswordError {
+    if (!_isSignUpMode) return null;
+    final pass = _passwordController.text;
+    final confirm = _confirmPasswordController.text;
+    if (confirm.isEmpty) {
+      return _showConfirmErrorOnEmpty ? 'Please confirm your password.' : null;
+    }
+    if (pass != confirm) {
+      return 'Passwords do not match.';
+    }
+    return null;
+  }
+
+  bool get _passwordsMatch {
+    if (!_isSignUpMode) return false;
+    final pass = _passwordController.text;
+    final confirm = _confirmPasswordController.text;
+    return pass.length >= 6 && confirm.isNotEmpty && pass == confirm;
+  }
+
   Future<void> _handleAuthAction() async {
     final wasSignUp = _isSignUpMode;
+
+    if (wasSignUp) {
+      final pass = _passwordController.text;
+      final confirm = _confirmPasswordController.text;
+      if (confirm.isEmpty) {
+        setState(() => _showConfirmErrorOnEmpty = true);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Please confirm your password.'),
+            backgroundColor: AppTheme.reservedRed,
+          ),
+        );
+        return;
+      }
+      if (pass != confirm) {
+        setState(() => _showConfirmErrorOnEmpty = true);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Passwords do not match.'),
+            backgroundColor: AppTheme.reservedRed,
+          ),
+        );
+        return;
+      }
+    }
+
     setState(() => _isLoading = true);
     final controller = ref.read(labSlotProvider.notifier);
 
@@ -70,6 +120,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         _isSignUpMode = false;
         _identifierController.text = _emailController.text.trim();
         _passwordController.clear();
+        _confirmPasswordController.clear();
+        _showConfirmErrorOnEmpty = false;
       }
     });
     ScaffoldMessenger.of(context).showSnackBar(
@@ -179,7 +231,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               ],
                               selected: {_isSignUpMode},
                               onSelectionChanged: (selection) {
-                                setState(() => _isSignUpMode = selection.first);
+                                setState(() {
+                                  _isSignUpMode = selection.first;
+                                  _confirmPasswordController.clear();
+                                  _showConfirmErrorOnEmpty = false;
+                                });
                               },
                             ),
                           ),
@@ -255,8 +311,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             controller: _passwordController,
                             obscureText: _obscurePassword,
                             autofillHints: const [],
+                            textInputAction: _isSignUpMode
+                                ? TextInputAction.next
+                                : TextInputAction.done,
+                            onChanged: (_) {
+                              if (_isSignUpMode) {
+                                ScaffoldMessenger.of(
+                                  context,
+                                ).hideCurrentSnackBar();
+                                setState(() {});
+                              }
+                            },
                             onSubmitted: (_) {
-                              if (!_isLoading) _handleAuthAction();
+                              if (!_isSignUpMode && !_isLoading) {
+                                _handleAuthAction();
+                              }
                             },
                             decoration: InputDecoration(
                               labelText: 'Password',
@@ -283,6 +352,76 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               ),
                             ),
                           ),
+                          if (_isSignUpMode) ...[
+                            const SizedBox(height: 14),
+                            TextField(
+                              key: const Key('signup-confirm-password-field'),
+                              controller: _confirmPasswordController,
+                              obscureText: _obscureConfirmPassword,
+                              autofillHints: const [],
+                              textInputAction: TextInputAction.done,
+                              onChanged: (_) {
+                                ScaffoldMessenger.of(
+                                  context,
+                                ).hideCurrentSnackBar();
+                                setState(() {
+                                  if (_showConfirmErrorOnEmpty &&
+                                      _confirmPasswordController.text
+                                          .isNotEmpty) {
+                                    _showConfirmErrorOnEmpty = false;
+                                  }
+                                });
+                              },
+                              onSubmitted: (_) {
+                                if (!_isLoading) _handleAuthAction();
+                              },
+                              decoration: InputDecoration(
+                                labelText: 'Confirm Password',
+                                hintText: 'Re-enter your password',
+                                errorText: _confirmPasswordError,
+                                prefixIcon: const Icon(
+                                  Icons.lock_outline_rounded,
+                                ),
+                                suffixIcon: IconButton(
+                                  tooltip: _obscureConfirmPassword
+                                      ? 'Show confirm password'
+                                      : 'Hide confirm password',
+                                  onPressed: () {
+                                    setState(
+                                      () => _obscureConfirmPassword =
+                                          !_obscureConfirmPassword,
+                                    );
+                                  },
+                                  icon: Icon(
+                                    _obscureConfirmPassword
+                                        ? Icons.visibility_outlined
+                                        : Icons.visibility_off_outlined,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (_passwordsMatch) ...[
+                              const SizedBox(height: 6),
+                              const Row(
+                                children: [
+                                  Icon(
+                                    Icons.check_circle_rounded,
+                                    size: 15,
+                                    color: AppTheme.availableGreen,
+                                  ),
+                                  SizedBox(width: 6),
+                                  Text(
+                                    'Passwords match',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppTheme.availableGreen,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ],
                           const SizedBox(height: 22),
                           SizedBox(
                             width: double.infinity,
