@@ -8,6 +8,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../../core/models/labslot_models.dart';
 import '../../../core/providers/labslot_controller.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/support_ticket_widgets.dart';
 
 class StudentBookingPassTab extends ConsumerStatefulWidget {
   const StudentBookingPassTab({super.key});
@@ -517,12 +518,34 @@ class StudentHelpDeskChatTab extends ConsumerStatefulWidget {
 class _StudentHelpDeskChatTabState
     extends ConsumerState<StudentHelpDeskChatTab> {
   final _msgController = TextEditingController();
+  int _segmentIndex = 0; // 0 = Active, 1 = History
 
-  static const List<String> _quickPrompts = [
-    'Need Admin access for Emulator',
-    'Mouse click sticking on my PC',
-    'Request 15-min slot extension',
-  ];
+  static const Map<SupportTicketTopic, List<String>> _quickTitlesByTopic = {
+    SupportTicketTopic.technicalIssue: [
+      'Mouse or keyboard not responding',
+      'Monitor display / PC frozen',
+      'No internet connection on PC',
+    ],
+    SupportTicketTopic.softwareAccess: [
+      'Need Admin access for Emulator',
+      'Missing Flutter / VS Code SDK',
+      'Docker or IDE permission issue',
+    ],
+    SupportTicketTopic.bookingHelp: [
+      'QR pass check-in assistance',
+      'Request 15-min slot extension',
+      'Change assigned workstation',
+    ],
+    SupportTicketTopic.generalQuestion: [
+      'Laboratory operating hours',
+      'Software availability inquiry',
+      'Lab usage rules question',
+    ],
+    SupportTicketTopic.other: [
+      'General desk assistance',
+      'Lost and found inquiry',
+    ],
+  };
 
   @override
   void dispose() {
@@ -530,10 +553,13 @@ class _StudentHelpDeskChatTabState
     super.dispose();
   }
 
-  void _sendMessage(String text) {
+  void _sendReply(SupportTicketThread thread, String text) {
     final res = ref
         .read(labSlotProvider.notifier)
-        .sendHelpDeskMessage(messageText: text);
+        .sendHelpDeskMessage(
+          messageText: text,
+          ticketId: thread.ticketId,
+        );
     if (res.success) {
       _msgController.clear();
     } else {
@@ -546,65 +572,655 @@ class _StudentHelpDeskChatTabState
     }
   }
 
+  Future<void> _showCreateTicketSheet() async {
+    final state = ref.read(labSlotProvider);
+    if (state.rooms.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No computer laboratories exist yet. Please ask an Admin to create a lab room first.',
+          ),
+          backgroundColor: AppTheme.reservedRed,
+        ),
+      );
+      return;
+    }
+
+    final created = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+      builder: (ctx) => _CreateSupportTicketSheet(
+        quickTitlesByTopic: _quickTitlesByTopic,
+      ),
+    );
+
+    if (created == true && mounted) {
+      setState(() => _segmentIndex = 0);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(labSlotProvider);
+    final controller = ref.read(labSlotProvider.notifier);
     final currentUser = state.currentUser;
-    final activeBooking = state.activeBookingForCurrentUser;
-    final timeFormat = DateFormat('h:mm a');
-    final messages = state.chatMessages
-        .where((m) => m.studentId == currentUser?.id)
-        .toList();
-    final isPhone = MediaQuery.sizeOf(context).width < 600;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final isWide = screenWidth >= 720;
+    final isPhone = screenWidth < 600;
 
+    final activeTickets = currentUser == null
+        ? const <SupportTicketThread>[]
+        : state.buildTicketThreads(
+            onlyForStudentId: currentUser.id,
+            isResolved: false,
+          );
+    final historyTickets = currentUser == null
+        ? const <SupportTicketThread>[]
+        : state.buildTicketThreads(
+            onlyForStudentId: currentUser.id,
+            isResolved: true,
+          );
+    final allOwnTickets = [...activeTickets, ...historyTickets];
+
+    SupportTicketThread? selectedThread;
+    if (state.selectedStudentTicketId != null) {
+      for (final t in allOwnTickets) {
+        if (t.ticketId == state.selectedStudentTicketId) {
+          selectedThread = t;
+          break;
+        }
+      }
+    }
+
+    if (isWide) {
+      final displayedThread =
+          selectedThread ??
+          (_segmentIndex == 0
+              ? (activeTickets.isNotEmpty ? activeTickets.first : null)
+              : (historyTickets.isNotEmpty ? historyTickets.first : null));
+
+      return Padding(
+        padding: const EdgeInsets.all(18),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1100),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 350,
+                  child: _buildStudentInboxList(
+                    activeTickets: activeTickets,
+                    historyTickets: historyTickets,
+                    selectedTicketId: displayedThread?.ticketId,
+                    isPhone: false,
+                    onSelect: (t) => controller.selectStudentTicket(t.ticketId),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: displayedThread != null
+                      ? _buildTicketChatDetail(
+                          thread: displayedThread,
+                          isPhone: false,
+                          showBackButton: false,
+                        )
+                      : _buildEmptyDetailPlaceholder(),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Mobile Master-Detail: Ticket Chat if selected, else Ticket Inbox List
     return Padding(
-      padding: EdgeInsets.all(isPhone ? 12 : 18),
+      padding: EdgeInsets.all(isPhone ? 12 : 16),
+      child: selectedThread != null
+          ? _buildTicketChatDetail(
+              thread: selectedThread,
+              isPhone: isPhone,
+              showBackButton: true,
+            )
+          : _buildStudentInboxList(
+              activeTickets: activeTickets,
+              historyTickets: historyTickets,
+              selectedTicketId: null,
+              isPhone: isPhone,
+              onSelect: (t) => controller.selectStudentTicket(t.ticketId),
+            ),
+    );
+  }
+
+  Widget _buildStudentInboxList({
+    required List<SupportTicketThread> activeTickets,
+    required List<SupportTicketThread> historyTickets,
+    required String? selectedTicketId,
+    required bool isPhone,
+    required ValueChanged<SupportTicketThread> onSelect,
+  }) {
+    final visibleTickets = _segmentIndex == 0 ? activeTickets : historyTickets;
+
+    return Container(
+      padding: EdgeInsets.all(isPhone ? 14 : 18),
+      decoration: AppTheme.bentoCard(radius: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.support_agent_rounded,
+                color: AppTheme.primaryBlue,
+                size: 22,
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Support Tickets',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              ElevatedButton.icon(
+                key: const Key('student-new-ticket-button'),
+                style: ElevatedButton.styleFrom(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isPhone ? 12 : 14,
+                    vertical: 10,
+                  ),
+                ),
+                onPressed: _showCreateTicketSheet,
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('New Ticket'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<int>(
+              key: const Key('student-ticket-segment-toggle'),
+              segments: [
+                ButtonSegment<int>(
+                  value: 0,
+                  icon: const Icon(Icons.mark_chat_unread_outlined, size: 16),
+                  label: Text('Active (${activeTickets.length})'),
+                ),
+                ButtonSegment<int>(
+                  value: 1,
+                  icon: const Icon(Icons.history_rounded, size: 16),
+                  label: Text('History (${historyTickets.length})'),
+                ),
+              ],
+              selected: {_segmentIndex},
+              onSelectionChanged: (sel) {
+                if (sel.isNotEmpty) {
+                  setState(() => _segmentIndex = sel.first);
+                }
+              },
+            ),
+          ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: visibleTickets.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _segmentIndex == 0
+                                ? Icons.confirmation_number_outlined
+                                : Icons.history_toggle_off_rounded,
+                            size: 44,
+                            color: AppTheme.borderSubtle,
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            _segmentIndex == 0
+                                ? 'No active support tickets.\nCreate a ticket to ask a question or report a lab issue.'
+                                : 'No resolved support tickets in your history yet.',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                          if (_segmentIndex == 0) ...[
+                            const SizedBox(height: 14),
+                            OutlinedButton.icon(
+                              onPressed: _showCreateTicketSheet,
+                              icon: const Icon(Icons.add_comment_outlined),
+                              label: const Text('Start a Support Ticket'),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    itemCount: visibleTickets.length,
+                    itemBuilder: (context, idx) {
+                      final thread = visibleTickets[idx];
+                      return SupportTicketListTile(
+                        key: Key('student-ticket-tile-${thread.ticketId}'),
+                        thread: thread,
+                        isSelected: thread.ticketId == selectedTicketId,
+                        showStudentHeader: false,
+                        onTap: () => onSelect(thread),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyDetailPlaceholder() {
+    return Container(
+      padding: const EdgeInsets.all(28),
+      decoration: AppTheme.bentoCard(radius: 24),
       child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: Container(
-            padding: EdgeInsets.all(isPhone ? 16 : 22),
-            decoration: AppTheme.bentoCard(radius: 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.forum_outlined,
+              size: 48,
+              color: AppTheme.borderSubtle,
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Select a ticket or create a new support request',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 15,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Choose a topic before chatting so the custodian gets instant context.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: _showCreateTicketSheet,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('New Support Ticket'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTicketChatDetail({
+    required SupportTicketThread thread,
+    required bool isPhone,
+    required bool showBackButton,
+  }) {
+    final controller = ref.read(labSlotProvider.notifier);
+    final currentUser = ref.read(labSlotProvider).currentUser;
+
+    return Container(
+      padding: EdgeInsets.all(isPhone ? 14 : 20),
+      decoration: AppTheme.bentoCard(radius: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              if (showBackButton) ...[
+                IconButton(
+                  key: const Key('student-chat-back-button'),
+                  tooltip: 'Back to Tickets',
+                  onPressed: () => controller.selectStudentTicket(null),
+                  icon: const Icon(Icons.arrow_back_rounded),
+                ),
+                const SizedBox(width: 2),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      thread.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        TicketTopicPill(topic: thread.topic, compact: true),
+                        Container(
+                          key: const Key('student-chat-station-tag'),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEFF6FF),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Text(
+                            thread.stationNumber,
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.primaryBlue,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: thread.isResolved
+                                ? AppTheme.availableBg
+                                : const Color(0xFFEFF6FF),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Text(
+                            thread.isResolved ? 'Resolved' : 'Open',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              color: thread.isResolved
+                                  ? AppTheme.availableGreen
+                                  : AppTheme.primaryBlue,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const Divider(height: 20),
+          Expanded(
+            child: ListView.builder(
+              itemCount: thread.messages.length,
+              itemBuilder: (context, index) {
+                final msg = thread.messages[index];
+                final isMe = msg.senderId == currentUser?.id;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Row(
+                    mainAxisAlignment: isMe
+                        ? MainAxisAlignment.end
+                        : MainAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      if (!isMe) ...[
+                        UserInitialAvatar(name: msg.senderName, size: 28),
+                        const SizedBox(width: 8),
+                      ],
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.all(13),
+                          constraints: const BoxConstraints(maxWidth: 480),
+                          decoration: BoxDecoration(
+                            color: isMe
+                                ? AppTheme.primaryBlue
+                                : AppTheme.cardElevated,
+                            borderRadius: BorderRadius.only(
+                              topLeft: const Radius.circular(16),
+                              topRight: const Radius.circular(16),
+                              bottomLeft: Radius.circular(isMe ? 16 : 4),
+                              bottomRight: Radius.circular(isMe ? 4 : 16),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      isMe ? 'You' : msg.senderName,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: isMe
+                                            ? Colors.white70
+                                            : AppTheme.accentTeal,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    formatTicketTimestamp(msg.createdAt),
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      color: isMe
+                                          ? Colors.white60
+                                          : AppTheme.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                msg.message,
+                                style: TextStyle(
+                                  color: isMe
+                                      ? Colors.white
+                                      : AppTheme.textPrimary,
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (thread.isResolved)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppTheme.availableBg,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: AppTheme.availableGreen.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.check_circle_rounded,
+                    color: AppTheme.availableGreen,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Resolved${thread.resolvedByName != null ? ' by ${thread.resolvedByName}' : ''}${thread.resolvedAt != null ? ' • ${formatTicketTimestamp(thread.resolvedAt!)}' : ''}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.availableGreen,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton(
+                    key: const Key('reopen-ticket-button'),
+                    onPressed: () {
+                      final res = controller.reopenSupportTicket(
+                        thread.ticketId,
+                      );
+                      setState(() => _segmentIndex = 0);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(res.message)),
+                      );
+                    },
+                    child: const Text('Reopen'),
+                  ),
+                ],
+              ),
+            )
+          else
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: const Key('student-chat-input'),
+                    controller: _msgController,
+                    autofillHints: const [],
+                    decoration: const InputDecoration(
+                      labelText: 'Reply on Ticket',
+                      hintText: 'Write a message to the Laboratory Custodian...',
+                    ),
+                    onSubmitted: (v) => _sendReply(thread, v),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton.icon(
+                  key: const Key('student-chat-send-button'),
+                  style: isPhone
+                      ? ElevatedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 14,
+                          ),
+                        )
+                      : null,
+                  onPressed: () => _sendReply(thread, _msgController.text),
+                  icon: const Icon(Icons.send_rounded, size: 17),
+                  label: const Text('Send'),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CreateSupportTicketSheet extends ConsumerStatefulWidget {
+  const _CreateSupportTicketSheet({required this.quickTitlesByTopic});
+
+  final Map<SupportTicketTopic, List<String>> quickTitlesByTopic;
+
+  @override
+  ConsumerState<_CreateSupportTicketSheet> createState() =>
+      _CreateSupportTicketSheetState();
+}
+
+class _CreateSupportTicketSheetState
+    extends ConsumerState<_CreateSupportTicketSheet> {
+  SupportTicketTopic _selectedTopic = SupportTicketTopic.technicalIssue;
+  late String _selectedRoomId;
+  late final TextEditingController _titleController;
+  final _messageController = TextEditingController();
+  bool _userEditedTitle = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final state = ref.read(labSlotProvider);
+    final activeBooking = state.activeBookingForCurrentUser;
+    _selectedRoomId =
+        activeBooking?.roomId ?? state.selectedRoom?.id ?? state.rooms.first.id;
+    _titleController = TextEditingController(text: _selectedTopic.label);
+  }
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _messageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(labSlotProvider);
+    final activeBooking = state.activeBookingForCurrentUser;
+    final quickTitles =
+        widget.quickTitlesByTopic[_selectedTopic] ?? const <String>[];
+
+    return SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.9,
+        ),
+        child: SingleChildScrollView(
+          padding: EdgeInsets.only(
+            left: 20,
+            right: 20,
+            top: 14,
+            bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 14),
+                    decoration: BoxDecoration(
+                      color: AppTheme.borderSubtle,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const Row(
                   children: [
-                    const Icon(
-                      Icons.support_agent_rounded,
+                    Icon(
+                      Icons.confirmation_number_outlined,
                       color: AppTheme.primaryBlue,
                       size: 22,
                     ),
-                    const SizedBox(width: 8),
-                    const Expanded(
+                    SizedBox(width: 8),
+                    Expanded(
                       child: Text(
-                        'Help Desk Support Chat',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        'New Support Ticket',
                         style: TextStyle(
-                          fontSize: 16.5,
+                          fontSize: 18,
                           fontWeight: FontWeight.w800,
                           color: AppTheme.textPrimary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      key: const Key('student-chat-station-tag'),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEFF6FF),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        activeBooking?.stationNumber ?? 'Desk Inquiry',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.primaryBlue,
                         ),
                       ),
                     ),
@@ -612,183 +1228,237 @@ class _StudentHelpDeskChatTabState
                 ),
                 const SizedBox(height: 4),
                 const Text(
-                  'Messages route in real time to the on-duty Laboratory Custodian with your room and workstation tag.',
-                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                  'Select the purpose of your request so the on-duty Laboratory Custodian can assist faster.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.textSecondary,
+                  ),
                 ),
-                const SizedBox(height: 10),
-                if (isPhone)
-                  SizedBox(
-                    height: 36,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: _quickPrompts.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 8),
-                      itemBuilder: (context, idx) {
-                        final prompt = _quickPrompts[idx];
-                        return ActionChip(
-                          avatar: const Icon(
-                            Icons.bolt_rounded,
-                            size: 14,
-                            color: AppTheme.primaryBlue,
+                const SizedBox(height: 14),
+                const Text(
+                  '1. Ticket Purpose',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                for (final topic in SupportTicketTopic.values)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 7),
+                    child: InkWell(
+                      key: Key('ticket-topic-${topic.dbValue}'),
+                      borderRadius: BorderRadius.circular(13),
+                      onTap: () {
+                        setState(() {
+                          _selectedTopic = topic;
+                          if (!_userEditedTitle) {
+                            _titleController.text = topic.label;
+                          }
+                        });
+                      },
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 140),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _selectedTopic == topic
+                              ? ticketTopicBg(topic)
+                              : Colors.white,
+                          borderRadius: BorderRadius.circular(13),
+                          border: Border.all(
+                            color: _selectedTopic == topic
+                                ? ticketTopicColor(topic)
+                                : AppTheme.borderSubtle,
+                            width: _selectedTopic == topic ? 1.5 : 1,
                           ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              ticketTopicIcon(topic),
+                              size: 18,
+                              color: ticketTopicColor(topic),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    topic.label,
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTheme.textPrimary,
+                                    ),
+                                  ),
+                                  Text(
+                                    topic.subtitle,
+                                    style: const TextStyle(
+                                      fontSize: 10.5,
+                                      color: AppTheme.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Icon(
+                              _selectedTopic == topic
+                                  ? Icons.radio_button_checked_rounded
+                                  : Icons.radio_button_off_rounded,
+                              size: 18,
+                              color: _selectedTopic == topic
+                                  ? ticketTopicColor(topic)
+                                  : AppTheme.textSecondary,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                const Text(
+                  '2. Ticket Title / Topic',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const Key('ticket-title-field'),
+                  controller: _titleController,
+                  autofillHints: const [],
+                  decoration: const InputDecoration(
+                    labelText: 'Short Topic Title',
+                    hintText: 'e.g., Mouse click sticking on PC-01',
+                  ),
+                  onChanged: (_) => _userEditedTitle = true,
+                ),
+                if (quickTitles.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final suggestion in quickTitles)
+                        ActionChip(
                           label: Text(
-                            prompt,
+                            suggestion,
                             style: const TextStyle(fontSize: 11),
                           ),
-                          onPressed: () => _sendMessage(prompt),
-                        );
-                      },
-                    ),
-                  )
-                else
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final prompt in _quickPrompts)
-                        ActionChip(
-                          avatar: const Icon(
-                            Icons.bolt_rounded,
-                            size: 15,
-                            color: AppTheme.primaryBlue,
-                          ),
-                          label: Text(
-                            prompt,
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                          onPressed: () => _sendMessage(prompt),
+                          onPressed: () {
+                            setState(() {
+                              _titleController.text = suggestion;
+                              _userEditedTitle = true;
+                            });
+                          },
                         ),
                     ],
                   ),
-                const Divider(height: 22),
-                Expanded(
-                  child: messages.isEmpty
-                      ? const Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.chat_bubble_outline_rounded,
-                                size: 42,
-                                color: AppTheme.borderSubtle,
-                              ),
-                              SizedBox(height: 10),
-                              Text(
-                                'No help desk messages yet.\nTap a quick prompt above or type a message below.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: AppTheme.textSecondary,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ],
-                          ),
-                        )
-                      : ListView.builder(
-                          itemCount: messages.length,
-                          itemBuilder: (context, index) {
-                            final msg = messages[index];
-                            final isMe = msg.senderId == currentUser?.id;
-                            return Align(
-                              alignment: isMe
-                                  ? Alignment.centerRight
-                                  : Alignment.centerLeft,
-                              child: Container(
-                                margin: const EdgeInsets.only(bottom: 10),
-                                padding: const EdgeInsets.all(13),
-                                constraints: const BoxConstraints(
-                                  maxWidth: 480,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: isMe
-                                      ? AppTheme.primaryBlue
-                                      : AppTheme.cardElevated,
-                                  borderRadius: BorderRadius.only(
-                                    topLeft: const Radius.circular(16),
-                                    topRight: const Radius.circular(16),
-                                    bottomLeft: Radius.circular(isMe ? 16 : 4),
-                                    bottomRight: Radius.circular(isMe ? 4 : 16),
-                                  ),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Flexible(
-                                          child: Text(
-                                            '${msg.senderName} (${msg.stationNumber})',
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: isMe
-                                                  ? Colors.white70
-                                                  : AppTheme.accentTeal,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Text(
-                                          timeFormat.format(msg.createdAt),
-                                          style: TextStyle(
-                                            fontSize: 10,
-                                            color: isMe
-                                                ? Colors.white60
-                                                : AppTheme.textSecondary,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      msg.message,
-                                      style: TextStyle(
-                                        color: isMe
-                                            ? Colors.white
-                                            : AppTheme.textPrimary,
-                                        fontSize: 13.5,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                ),
+                ],
                 const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        key: const Key('student-chat-input'),
-                        controller: _msgController,
-                        autofillHints: const [],
-                        decoration: const InputDecoration(
-                          labelText: 'Help Desk Message',
-                          hintText: 'Message the Laboratory Custodian...',
+                if (activeBooking != null)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEFF6FF),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.desktop_windows_rounded,
+                          size: 16,
+                          color: AppTheme.primaryBlue,
                         ),
-                        onSubmitted: _sendMessage,
-                      ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Attached Station: ${activeBooking.roomName} • ${activeBooking.stationNumber}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.primaryBlue,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    ElevatedButton.icon(
-                      key: const Key('student-chat-send-button'),
-                      style: isPhone
-                          ? ElevatedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 14,
-                              ),
-                            )
-                          : null,
-                      onPressed: () => _sendMessage(_msgController.text),
-                      icon: const Icon(Icons.send_rounded, size: 17),
-                      label: const Text('Send'),
+                  )
+                else
+                  DropdownButtonFormField<String>(
+                    initialValue: _selectedRoomId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Laboratory Room (Optional Context)',
                     ),
-                  ],
+                    items: [
+                      for (final room in state.rooms)
+                        DropdownMenuItem(
+                          value: room.id,
+                          child: Text(
+                            '${room.code} • ${room.name}',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) {
+                        setState(() => _selectedRoomId = v);
+                      }
+                    },
+                  ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('ticket-initial-message-field'),
+                  controller: _messageController,
+                  maxLines: 3,
+                  autofillHints: const [],
+                  decoration: const InputDecoration(
+                    labelText: '3. Describe Your Question or Issue',
+                    hintText:
+                        'Share details so the custodian knows how to help...',
+                  ),
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    key: const Key('create-ticket-submit-button'),
+                    onPressed: () {
+                      final res = ref
+                          .read(labSlotProvider.notifier)
+                          .createSupportTicket(
+                            topic: _selectedTopic,
+                            title: _titleController.text,
+                            messageText: _messageController.text,
+                            roomId: _selectedRoomId,
+                            stationNumber: activeBooking?.stationNumber,
+                          );
+                      if (!res.success) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(res.message),
+                            backgroundColor: AppTheme.reservedRed,
+                          ),
+                        );
+                        return;
+                      }
+                      Navigator.of(context).pop(true);
+                    },
+                    icon: const Icon(Icons.send_rounded, size: 18),
+                    label: const Text('Create Ticket & Open Chat'),
+                  ),
                 ),
               ],
             ),
