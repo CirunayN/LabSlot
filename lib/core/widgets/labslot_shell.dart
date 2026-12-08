@@ -196,10 +196,56 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
           const SizedBox(width: 6),
         ],
       ),
-      body: IndexedStack(
-        index: safeIndex,
-        children: navItems.map((item) => item.page).toList(),
-      ),
+      body: state.isInitialLoading
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Container(
+                  key: const Key('initial-sync-loading-card'),
+                  constraints: const BoxConstraints(maxWidth: 340),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 28,
+                  ),
+                  decoration: AppTheme.bentoCard(radius: 22),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 30,
+                        height: 30,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.8,
+                          color: roleAccent,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Loading Laboratory Data...',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Synchronizing rooms, workstations, and active sessions.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            )
+          : IndexedStack(
+              index: safeIndex,
+              children: navItems.map((item) => item.page).toList(),
+            ),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           color: Colors.white,

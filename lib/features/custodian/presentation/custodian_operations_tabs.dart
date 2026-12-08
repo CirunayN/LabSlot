@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/models/labslot_models.dart';
 import '../../../core/providers/labslot_controller.dart';
 import '../../../core/theme/app_theme.dart';
@@ -106,19 +107,18 @@ class CustodianRoomsAndMaintenanceTab extends ConsumerWidget {
                                   selected: room.status == statusOption,
                                   onSelected: (selected) {
                                     if (!selected) return;
-                                    final note =
-                                        statusOption == RoomStatus.open
-                                            ? 'Open Lab for Vacant Period Coding'
-                                            : statusOption ==
-                                                    RoomStatus.classInSession
-                                                ? 'Scheduled Lecture in Session'
-                                                : 'Closed for Scheduled Maintenance';
-                                    final res =
-                                        controller.updateRoomAvailability(
-                                      roomId: room.id,
-                                      newStatus: statusOption,
-                                      subjectNote: note,
-                                    );
+                                    final note = statusOption == RoomStatus.open
+                                        ? 'Open Lab for Vacant Period Coding'
+                                        : statusOption ==
+                                              RoomStatus.classInSession
+                                        ? 'Scheduled Lecture in Session'
+                                        : 'Closed for Scheduled Maintenance';
+                                    final res = controller
+                                        .updateRoomAvailability(
+                                          roomId: room.id,
+                                          newStatus: statusOption,
+                                          subjectNote: note,
+                                        );
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       SnackBar(content: Text(res.message)),
                                     );
@@ -163,8 +163,8 @@ class CustodianRoomsAndMaintenanceTab extends ConsumerWidget {
                               final note = chosen == RoomStatus.open
                                   ? 'Open Lab for Vacant Period Coding'
                                   : chosen == RoomStatus.classInSession
-                                      ? 'Scheduled Lecture in Session'
-                                      : 'Closed for Scheduled Maintenance';
+                                  ? 'Scheduled Lecture in Session'
+                                  : 'Closed for Scheduled Maintenance';
                               final res = controller.updateRoomAvailability(
                                 roomId: room.id,
                                 newStatus: chosen,
@@ -226,11 +226,11 @@ class CustodianRoomsAndMaintenanceTab extends ConsumerWidget {
                 onPressed: operationalStations.isEmpty
                     ? null
                     : () => _showFlagDefectDialog(
-                          context,
-                          ref,
-                          state.rooms,
-                          operationalStations,
-                        ),
+                        context,
+                        ref,
+                        state.rooms,
+                        operationalStations,
+                      ),
                 icon: const Icon(Icons.report_problem_outlined, size: 18),
                 label: const Text('Flag Defective PC'),
               ),
@@ -381,9 +381,7 @@ class CustodianRoomsAndMaintenanceTab extends ConsumerWidget {
     WidgetRef ref,
     LabRoom room,
   ) {
-    final noteController = TextEditingController(
-      text: room.currentSubjectNote,
-    );
+    final noteController = TextEditingController(text: room.currentSubjectNote);
     RoomStatus selectedStatus = room.status;
 
     showDialog(
@@ -415,8 +413,7 @@ class CustodianRoomsAndMaintenanceTab extends ConsumerWidget {
                     autofillHints: const [],
                     decoration: const InputDecoration(
                       labelText: 'Custom Room Note',
-                      hintText:
-                          'Enter subject, class, or maintenance note (e.g., IT-302 Make-up Class)',
+                      hintText: 'Enter subject, class, or maintenance note (e.g., IT-302 Make-up Class)',
                     ),
                   ),
                 ],
@@ -438,9 +435,8 @@ class CustodianRoomsAndMaintenanceTab extends ConsumerWidget {
                       subjectNote: noteController.text,
                     );
                 Navigator.of(ctx).pop();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(res.message)),
-                );
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(SnackBar(content: Text(res.message)));
               },
               child: const Text('Save Room Status'),
             ),
@@ -538,8 +534,7 @@ class CustodianRoomsAndMaintenanceTab extends ConsumerWidget {
                     autofillHints: const [],
                     decoration: const InputDecoration(
                       labelText: 'Defect Description',
-                      hintText:
-                          'Enter hardware fault details to quarantine this unit...',
+                      hintText: 'Enter hardware fault details to quarantine this unit...',
                     ),
                   ),
                 ],
@@ -600,8 +595,7 @@ class CustodianRoomsAndMaintenanceTab extends ConsumerWidget {
               autofillHints: const [],
               decoration: const InputDecoration(
                 labelText: 'Technician Repair Notes',
-                hintText:
-                    'Describe the repair or replacement done before restoring this PC...',
+                hintText: 'Describe the repair or replacement done before restoring this PC...',
               ),
             ),
           ),
@@ -717,10 +711,7 @@ class _CustodianHelpDeskInboxTabState
     return null;
   }
 
-  void _showQuickFlagPcDialog(
-    SupportTicketThread thread,
-    PcStation station,
-  ) {
+  void _showQuickFlagPcDialog(SupportTicketThread thread, PcStation station) {
     showDialog<void>(
       context: context,
       builder: (ctx) => _QuickFlagPcDialog(
@@ -778,7 +769,8 @@ class _CustodianHelpDeskInboxTabState
                     filteredThreads: filteredThreads,
                     selectedTicketId: displayedThread?.ticketId,
                     isPhone: false,
-                    onSelect: (t) => controller.selectCustodianTicket(t.ticketId),
+                    onSelect: (t) =>
+                        controller.selectCustodianTicket(t.ticketId),
                   ),
                 ),
                 const SizedBox(width: 14),
@@ -999,9 +991,7 @@ class _CustodianHelpDeskInboxTabState
         decoration: BoxDecoration(
           color: selected ? color.withValues(alpha: 0.14) : Colors.white,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: selected ? color : AppTheme.borderSubtle,
-          ),
+          border: Border.all(color: selected ? color : AppTheme.borderSubtle),
         ),
         child: Text(
           label,
@@ -1160,9 +1150,8 @@ class _CustodianHelpDeskInboxTabState
                   onPressed: () {
                     final res = controller.reopenSupportTicket(thread.ticketId);
                     setState(() => _segmentIndex = 0);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(res.message)),
-                    );
+                    ScaffoldMessenger.of(context)
+                        .showSnackBar(SnackBar(content: Text(res.message)));
                   },
                   icon: const Icon(Icons.refresh_rounded, size: 17),
                   label: const Text('Reopen Ticket'),
@@ -1369,9 +1358,7 @@ class _QuickFlagPcDialogState extends ConsumerState<_QuickFlagPcDialog> {
             DropdownButtonFormField<String>(
               initialValue: _selectedCategory,
               isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Issue Category',
-              ),
+              decoration: const InputDecoration(labelText: 'Issue Category'),
               items: const [
                 DropdownMenuItem(
                   value: 'Broken Mouse / Peripheral',

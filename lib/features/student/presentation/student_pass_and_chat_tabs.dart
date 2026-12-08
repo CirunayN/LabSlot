@@ -556,10 +556,7 @@ class _StudentHelpDeskChatTabState
   void _sendReply(SupportTicketThread thread, String text) {
     final res = ref
         .read(labSlotProvider.notifier)
-        .sendHelpDeskMessage(
-          messageText: text,
-          ticketId: thread.ticketId,
-        );
+        .sendHelpDeskMessage(messageText: text, ticketId: thread.ticketId);
     if (res.success) {
       _msgController.clear();
     } else {
@@ -593,9 +590,8 @@ class _StudentHelpDeskChatTabState
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
       ),
-      builder: (ctx) => _CreateSupportTicketSheet(
-        quickTitlesByTopic: _quickTitlesByTopic,
-      ),
+      builder: (ctx) =>
+          _CreateSupportTicketSheet(quickTitlesByTopic: _quickTitlesByTopic),
     );
 
     if (created == true && mounted) {
@@ -1087,9 +1083,8 @@ class _StudentHelpDeskChatTabState
                         thread.ticketId,
                       );
                       setState(() => _segmentIndex = 0);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(res.message)),
-                      );
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(SnackBar(content: Text(res.message)));
                     },
                     child: const Text('Reopen'),
                   ),
@@ -1106,7 +1101,8 @@ class _StudentHelpDeskChatTabState
                     autofillHints: const [],
                     decoration: const InputDecoration(
                       labelText: 'Reply on Ticket',
-                      hintText: 'Write a message to the Laboratory Custodian...',
+                      hintText:
+                          'Write a message to the Laboratory Custodian...',
                     ),
                     onSubmitted: (v) => _sendReply(thread, v),
                   ),
@@ -1229,10 +1225,7 @@ class _CreateSupportTicketSheetState
                 const SizedBox(height: 4),
                 const Text(
                   'Select the purpose of your request so the on-duty Laboratory Custodian can assist faster.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppTheme.textSecondary,
-                  ),
+                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                 ),
                 const SizedBox(height: 14),
                 const Text(
