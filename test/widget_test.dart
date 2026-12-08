@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:labslot/core/config/supabase_config.dart';
 import 'package:labslot/core/models/labslot_models.dart';
 import 'package:labslot/core/providers/labslot_controller.dart';
+import 'package:labslot/core/repositories/labslot_repository.dart';
+import 'package:labslot/core/repositories/local_preferences_repository.dart';
 import 'package:labslot/main.dart';
 
 void main() {
@@ -872,6 +875,211 @@ void main() {
       await tester.tap(find.byKey(const Key('sign-in-button')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('admin-flagged-pcs-panel')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Forgot Password Flow: Request via Email/6-Digit ID -> ResetPasswordScreen -> Sign In with New Password',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        const ProviderScope(child: LabSlotApp()),
+      );
+      await tester.pumpAndSettle();
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(LabSlotApp)),
+      );
+
+      // Register a student with 6-digit ID and a custodian without student ID, then sign out
+      final ctrl = container.read(labSlotProvider.notifier);
+      await ctrl.signUpWithCredentials(
+        email: 'marco@campus.edu.ph',
+        password: 'oldpassword1',
+        fullName: 'Marco Santos',
+        studentIdNumber: '556466',
+        courseDepartment: 'BSIT',
+        role: UserRole.student,
+      );
+      await ctrl.signUpWithCredentials(
+        email: 'custodian@campus.edu.ph',
+        password: 'staffpassword1',
+        fullName: 'Engr. Ramon',
+        courseDepartment: 'Lab Services',
+        role: UserRole.custodian,
+      );
+      ctrl.signOut();
+      await tester.pumpAndSettle();
+
+      // Forgot Password? appears in Sign In mode and hides in Create Account mode
+      expect(find.byKey(const Key('forgot-password-button')), findsOneWidget);
+      await tester.tap(find.text('Create Account'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('forgot-password-button')), findsNothing);
+      await tester.tap(find.text('Sign In'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('forgot-password-button')), findsOneWidget);
+
+      // Pre-fill login field with Student ID and open Forgot Password dialog
+      await tester.enterText(
+        find.byKey(const Key('login-email-field')),
+        '556466',
+      );
+      await tester.tap(find.byKey(const Key('forgot-password-button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Reset Password'), findsOneWidget);
+      expect(
+        find.byKey(const Key('forgot-password-identifier-field')),
+        findsOneWidget,
+      );
+
+      // Reject unknown 6-digit Student ID
+      await tester.enterText(
+        find.byKey(const Key('forgot-password-identifier-field')),
+        '999999',
+      );
+      await tester.tap(find.byKey(const Key('forgot-password-submit-button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('forgot-password-error-banner')),
+        findsOneWidget,
+      );
+
+      // Request reset using valid 6-digit Student ID -> shows masked email confirmation
+      await tester.enterText(
+        find.byKey(const Key('forgot-password-identifier-field')),
+        '556466',
+      );
+      await tester.tap(find.byKey(const Key('forgot-password-submit-button')));
+      await tester.pump();
+      expect(
+        find.byKey(const Key('forgot-password-success-banner')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('ma***@campus.edu.ph'), findsOneWidget);
+      expect(find.textContaining('Resend ('), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('forgot-password-close-button')));
+      await tester.pumpAndSettle();
+
+      // Custodian email reset also works directly via controller
+      final custodianReset = await ctrl.requestPasswordReset(
+        identifier: 'custodian@campus.edu.ph',
+      );
+      expect(custodianReset.success, isTrue);
+
+      // Simulate deep link returning to app in password recovery mode
+      ctrl.enterPasswordRecoveryForTesting('marco@campus.edu.ph');
+      await tester.pumpAndSettle();
+
+      expect(find.text('Set New Password'), findsOneWidget);
+      expect(
+        find.text('Resetting password for marco@campus.edu.ph'),
+        findsOneWidget,
+      );
+
+      // Mismatched confirm password shows validation error and stays on ResetPasswordScreen
+      await tester.enterText(
+        find.byKey(const Key('reset-new-password-field')),
+        'newpass2026',
+      );
+      await tester.enterText(
+        find.byKey(const Key('reset-confirm-password-field')),
+        'differentpass',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Passwords do not match.'), findsOneWidget);
+
+      // Fix confirm password -> green match indicator -> submit
+      await tester.enterText(
+        find.byKey(const Key('reset-confirm-password-field')),
+        'newpass2026',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Passwords match'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('reset-submit-password-button')));
+      await tester.pumpAndSettle();
+
+      // Returns cleanly to LoginScreen with email prefilled and success SnackBar
+      expect(find.byKey(const Key('sign-in-button')), findsOneWidget);
+      expect(
+        find.text(
+          'Password updated successfully! Please sign in with your new password.',
+        ),
+        findsOneWidget,
+      );
+
+      // Old password is rejected; new password signs Marco in
+      final oldLogin = await ctrl.signInWithCredentials(
+        identifier: '556466',
+        password: 'oldpassword1',
+      );
+      expect(oldLogin.success, isFalse);
+
+      final newLogin = await ctrl.signInWithCredentials(
+        identifier: '556466',
+        password: 'newpass2026',
+      );
+      expect(newLogin.success, isTrue);
+      expect(
+        container.read(labSlotProvider).currentUser?.fullName,
+        'Marco Santos',
+      );
+
+      // Cancel recovery mode returns cleanly to LoginScreen
+      ctrl.signOut();
+      ctrl.enterPasswordRecoveryForTesting('custodian@campus.edu.ph');
+      await tester.pumpAndSettle();
+      expect(find.text('Set New Password'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('reset-cancel-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('sign-in-button')), findsOneWidget);
+    },
+  );
+
+  test(
+    'Architecture & Credential Safety: Zero hardcoded credentials and clean repository providers',
+    () {
+      expect(SupabaseConfig.supabaseUrl, isEmpty);
+      expect(SupabaseConfig.supabaseAnonKey, isEmpty);
+      expect(SupabaseConfig.isConfigured, isFalse);
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final repo = container.read(labSlotRepositoryProvider);
+      final localPrefs = container.read(localPreferencesRepositoryProvider);
+      expect(repo.isLiveConnected, isFalse);
+      expect(localPrefs, isA<LocalPreferencesRepository>());
+
+      const loadingState = LabSlotState(
+        currentUser: UserProfile(
+          id: 'u1',
+          email: 's@campus.edu.ph',
+          fullName: 'Student',
+          role: UserRole.student,
+          courseDepartment: 'BSIT',
+        ),
+        users: [],
+        rooms: [],
+        stations: [],
+        bookings: [],
+        maintenanceTickets: [],
+        chatMessages: [],
+        auditLogs: [],
+        selectedRoomId: '',
+        selectedSoftwareFilters: {},
+        hasCompletedInitialSync: false,
+      );
+      expect(loadingState.isInitialLoading, isTrue);
+      expect(
+        loadingState.copyWith(hasCompletedInitialSync: true).isInitialLoading,
+        isFalse,
+      );
     },
   );
 }
