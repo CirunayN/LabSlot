@@ -1,14 +1,14 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config/supabase_config.dart';
 import '../models/labslot_models.dart';
+import '../repositories/labslot_repository.dart';
+import '../repositories/local_preferences_repository.dart';
 
 class ActionResult {
   final bool success;
@@ -32,11 +32,16 @@ class LabSlotState {
   final int minimumRamFilterGb;
   final bool onlyAvailableFilter;
   final bool isSyncing;
+  final bool hasCompletedInitialSync;
   final String? lastSyncError;
   final Map<String, DateTime> viewedChatThreadsAt;
   final Map<String, String> viewedBookingPassByUser;
   final String? selectedInboxTicketId;
   final String? selectedStudentTicketId;
+  final bool isPasswordRecoveryMode;
+  final String? passwordRecoveryEmail;
+  final String? pendingAuthNotice;
+  final bool pendingAuthNoticeIsError;
 
   const LabSlotState({
     required this.currentUser,
@@ -52,11 +57,16 @@ class LabSlotState {
     this.minimumRamFilterGb = 0,
     this.onlyAvailableFilter = false,
     this.isSyncing = false,
+    this.hasCompletedInitialSync = true,
     this.lastSyncError,
     this.viewedChatThreadsAt = const {},
     this.viewedBookingPassByUser = const {},
     this.selectedInboxTicketId,
     this.selectedStudentTicketId,
+    this.isPasswordRecoveryMode = false,
+    this.passwordRecoveryEmail,
+    this.pendingAuthNotice,
+    this.pendingAuthNoticeIsError = true,
   });
 
   LabSlotState copyWith({
@@ -74,6 +84,7 @@ class LabSlotState {
     int? minimumRamFilterGb,
     bool? onlyAvailableFilter,
     bool? isSyncing,
+    bool? hasCompletedInitialSync,
     String? lastSyncError,
     bool clearLastSyncError = false,
     Map<String, DateTime>? viewedChatThreadsAt,
@@ -82,6 +93,12 @@ class LabSlotState {
     bool clearSelectedInboxTicket = false,
     String? selectedStudentTicketId,
     bool clearSelectedStudentTicket = false,
+    bool? isPasswordRecoveryMode,
+    String? passwordRecoveryEmail,
+    bool clearPasswordRecoveryEmail = false,
+    String? pendingAuthNotice,
+    bool? pendingAuthNoticeIsError,
+    bool clearPendingAuthNotice = false,
   }) {
     return LabSlotState(
       currentUser: clearCurrentUser ? null : (currentUser ?? this.currentUser),
@@ -98,6 +115,8 @@ class LabSlotState {
       minimumRamFilterGb: minimumRamFilterGb ?? this.minimumRamFilterGb,
       onlyAvailableFilter: onlyAvailableFilter ?? this.onlyAvailableFilter,
       isSyncing: isSyncing ?? this.isSyncing,
+      hasCompletedInitialSync:
+          hasCompletedInitialSync ?? this.hasCompletedInitialSync,
       lastSyncError: clearLastSyncError
           ? null
           : (lastSyncError ?? this.lastSyncError),
@@ -110,6 +129,17 @@ class LabSlotState {
       selectedStudentTicketId: clearSelectedStudentTicket
           ? null
           : (selectedStudentTicketId ?? this.selectedStudentTicketId),
+      isPasswordRecoveryMode:
+          isPasswordRecoveryMode ?? this.isPasswordRecoveryMode,
+      passwordRecoveryEmail: clearPasswordRecoveryEmail
+          ? null
+          : (passwordRecoveryEmail ?? this.passwordRecoveryEmail),
+      pendingAuthNotice: clearPendingAuthNotice
+          ? null
+          : (pendingAuthNotice ?? this.pendingAuthNotice),
+      pendingAuthNoticeIsError: clearPendingAuthNotice
+          ? true
+          : (pendingAuthNoticeIsError ?? this.pendingAuthNoticeIsError),
     );
   }
 
@@ -276,8 +306,17 @@ class LabSlotState {
     final signature = '${active.id}:${active.status.dbValue}';
     return viewedBookingPassByUser[viewer.id] == signature ? 0 : 1;
   }
+
+  /// True while the initial post-authentication snapshot fetch from the remote
+  /// repository is still in flight and no cached rooms exist yet.
+  bool get isInitialLoading => !hasCompletedInitialSync && rooms.isEmpty;
 }
 
+/// Application state & business-rule controller enforcing LabSlot use cases
+/// (booking limits, 10-minute grace deadlines, 3-strike fair-use suspension,
+/// room-closure penalty exemption, defect accountability, and report metrics)
+/// while delegating all remote and local persistence to [LabSlotRepository]
+/// and [LocalPreferencesRepository].
 class LabSlotController extends Notifier<LabSlotState> {
   static const List<String> allSoftwareTags = [
     'Flutter',
@@ -289,15 +328,15 @@ class LabSlotController extends Notifier<LabSlotState> {
     'Docker',
   ];
 
-  static const String _viewedChatsStorageKey =
-      'labslot_viewed_chat_threads_v1';
-  static const String _viewedBookingStorageKey =
-      'labslot_viewed_booking_pass_v1';
-
   static final RegExp _sixDigitStudentIdRegex = RegExp(r'^\d{6}$');
+
+  LabSlotRepository get _repo => ref.read(labSlotRepositoryProvider);
+  LocalPreferencesRepository get _localPrefs =>
+      ref.read(localPreferencesRepositoryProvider);
 
   // Used strictly when running offline unit/widget tests without Supabase
   final Map<String, String> _offlinePasswords = {};
+  String? _offlinePendingRecoveryEmail;
   bool _localCacheLoaded = false;
   bool _syncInFlight = false;
   DateTime? _lastGhostRpcAt;
@@ -325,69 +364,48 @@ class LabSlotController extends Notifier<LabSlotState> {
     }
   }
 
-  /// Loads cached seen-thread timestamps so unread chat badges stay cleared
-  /// across app restarts until a newer message arrives.
-  Future<void> _ensureLocalChatCacheLoaded() async {
-    if (!SupabaseConfig.isLiveConnected || _localCacheLoaded) return;
-    _localCacheLoaded = true;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final rawViewed = prefs.getString(_viewedChatsStorageKey);
-      if (rawViewed != null && rawViewed.isNotEmpty) {
-        final decodedMap = jsonDecode(rawViewed) as Map;
-        final parsed = <String, DateTime>{};
-        decodedMap.forEach((k, v) {
-          final dt = DateTime.tryParse(v?.toString() ?? '')?.toLocal();
-          if (dt != null) {
-            parsed[k.toString()] = dt;
-          }
-        });
-        if (parsed.isNotEmpty) {
-          state = state.copyWith(
-            viewedChatThreadsAt: {...parsed, ...state.viewedChatThreadsAt},
-          );
-        }
-      }
+  void clearPendingAuthNotice() {
+    if (state.pendingAuthNotice != null) {
+      state = state.copyWith(clearPendingAuthNotice: true);
+    }
+  }
 
-      final rawBookingViewed = prefs.getString(_viewedBookingStorageKey);
-      if (rawBookingViewed != null && rawBookingViewed.isNotEmpty) {
-        final decodedBookings = jsonDecode(rawBookingViewed) as Map;
-        final parsedBookings = <String, String>{};
-        decodedBookings.forEach((k, v) {
-          final sig = v?.toString();
-          if (sig != null && sig.isNotEmpty) {
-            parsedBookings[k.toString()] = sig;
-          }
-        });
-        if (parsedBookings.isNotEmpty) {
-          state = state.copyWith(
-            viewedBookingPassByUser: {
-              ...parsedBookings,
-              ...state.viewedBookingPassByUser,
-            },
-          );
-        }
-      }
-    } catch (_) {}
+  void clearPasswordRecoveryEmail() {
+    if (state.passwordRecoveryEmail != null) {
+      state = state.copyWith(clearPasswordRecoveryEmail: true);
+    }
+  }
+
+  /// Loads cached seen-thread timestamps via [LocalPreferencesRepository] so
+  /// unread badges stay cleared across restarts until a newer message arrives.
+  Future<void> _ensureLocalChatCacheLoaded() async {
+    if (!_repo.isLiveConnected || _localCacheLoaded) return;
+    _localCacheLoaded = true;
+    final parsedChats = await _localPrefs.loadViewedChatThreads();
+    if (parsedChats.isNotEmpty) {
+      state = state.copyWith(
+        viewedChatThreadsAt: {...parsedChats, ...state.viewedChatThreadsAt},
+      );
+    }
+    final parsedBookings = await _localPrefs.loadViewedBookingPasses();
+    if (parsedBookings.isNotEmpty) {
+      state = state.copyWith(
+        viewedBookingPassByUser: {
+          ...parsedBookings,
+          ...state.viewedBookingPassByUser,
+        },
+      );
+    }
   }
 
   Future<void> _persistViewedChatThreads(Map<String, DateTime> map) async {
-    if (!SupabaseConfig.isLiveConnected) return;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final serialized = map.map(
-        (k, v) => MapEntry(k, v.toUtc().toIso8601String()),
-      );
-      await prefs.setString(_viewedChatsStorageKey, jsonEncode(serialized));
-    } catch (_) {}
+    if (!_repo.isLiveConnected) return;
+    await _localPrefs.saveViewedChatThreads(map);
   }
 
   Future<void> _persistViewedBookingPass(Map<String, String> map) async {
-    if (!SupabaseConfig.isLiveConnected) return;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_viewedBookingStorageKey, jsonEncode(map));
-    } catch (_) {}
+    if (!_repo.isLiveConnected) return;
+    await _localPrefs.saveViewedBookingPasses(map);
   }
 
   void markStudentBookingPassViewed() {
@@ -432,70 +450,107 @@ class LabSlotController extends Notifier<LabSlotState> {
       _liveSyncTimer?.cancel();
       _ghostSweepTimer?.cancel();
       unawaited(_authSubscription?.cancel());
-      final client = SupabaseConfig.clientOrNull;
-      if (_realtimeChannel != null && client != null) {
-        unawaited(client.removeChannel(_realtimeChannel!));
+      if (_realtimeChannel != null) {
+        unawaited(_repo.unsubscribeChannel(_realtimeChannel));
         _realtimeChannel = null;
       }
     });
 
-    if (SupabaseConfig.isLiveConnected) {
+    final live = _repo.isLiveConnected;
+    if (live) {
       Future.microtask(_bootstrapSupabaseSessionAndRealtime);
     }
 
-    return const LabSlotState(
+    return LabSlotState(
       currentUser: null,
-      users: [],
-      rooms: [],
-      stations: [],
-      bookings: [],
-      maintenanceTickets: [],
-      chatMessages: [],
-      auditLogs: [],
+      users: const [],
+      rooms: const [],
+      stations: const [],
+      bookings: const [],
+      maintenanceTickets: const [],
+      chatMessages: const [],
+      auditLogs: const [],
       selectedRoomId: '',
-      selectedSoftwareFilters: {},
+      selectedSoftwareFilters: const {},
+      hasCompletedInitialSync: !live,
     );
   }
 
   Future<void> _bootstrapSupabaseSessionAndRealtime() async {
-    final client = SupabaseConfig.clientOrNull;
-    if (client == null || !SupabaseConfig.isLiveConnected) return;
+    if (!_repo.isLiveConnected) return;
 
     await _ensureLocalChatCacheLoaded();
 
-    _authSubscription ??= client.auth.onAuthStateChange.listen((authState) {
-      final event = authState.event;
-      final token = authState.session?.accessToken;
-      if (event == AuthChangeEvent.signedIn ||
-          event == AuthChangeEvent.tokenRefreshed) {
-        if (token != null) {
-          unawaited(
-            _activateLiveSyncForSession(
-              client,
-              token,
-              resubscribe: event == AuthChangeEvent.signedIn,
-            ),
+    final coldStartRecovery = SupabaseConfig.consumePendingPasswordRecovery();
+    final coldStartLinkError = SupabaseConfig.consumePendingAuthLinkError();
+    SupabaseConfig.detachEarlyAuthListener();
+
+    if (coldStartLinkError != null) {
+      state = state.copyWith(pendingAuthNotice: coldStartLinkError);
+    }
+
+    if (coldStartRecovery) {
+      final recoveryEmail = _repo.currentAuthUser?.email;
+      state = state.copyWith(
+        isPasswordRecoveryMode: true,
+        passwordRecoveryEmail: recoveryEmail,
+        clearCurrentUser: true,
+      );
+    }
+
+    _authSubscription ??= _repo.onAuthStateChange?.listen(
+      (authState) {
+        final event = authState.event;
+        final token = authState.session?.accessToken;
+        if (event == AuthChangeEvent.passwordRecovery) {
+          unawaited(_teardownRealtimeSubscriptions());
+          _liveSyncTimer?.cancel();
+          _liveSyncTimer = null;
+          state = state.copyWith(
+            isPasswordRecoveryMode: true,
+            passwordRecoveryEmail:
+                authState.session?.user.email ?? _repo.currentAuthUser?.email,
+            clearCurrentUser: true,
+            clearPendingAuthNotice: true,
           );
+          return;
         }
-      } else if (event == AuthChangeEvent.signedOut) {
-        unawaited(_teardownRealtimeSubscriptions(client));
-        _liveSyncTimer?.cancel();
-        _liveSyncTimer = null;
-      }
-    });
+        if (event == AuthChangeEvent.signedIn ||
+            event == AuthChangeEvent.tokenRefreshed) {
+          if (state.isPasswordRecoveryMode) return;
+          if (token != null) {
+            unawaited(
+              _activateLiveSyncForSession(
+                token,
+                resubscribe: event == AuthChangeEvent.signedIn,
+              ),
+            );
+          }
+        } else if (event == AuthChangeEvent.signedOut) {
+          unawaited(_teardownRealtimeSubscriptions());
+          _liveSyncTimer?.cancel();
+          _liveSyncTimer = null;
+        }
+      },
+      onError: (Object error, StackTrace _) {
+        state = state.copyWith(
+          pendingAuthNotice: SupabaseConfig.formatAuthLinkError(error),
+        );
+      },
+    );
+
+    // Do not auto-restore into LabSlotShell while awaiting new password entry
+    if (state.isPasswordRecoveryMode) {
+      return;
+    }
 
     // Restore persisted Supabase Auth session if a user is already logged in
-    final session = client.auth.currentSession;
-    final authUser = session?.user ?? client.auth.currentUser;
+    final session = _repo.currentSession;
+    final authUser = session?.user ?? _repo.currentAuthUser;
     if (authUser != null && state.currentUser == null) {
       try {
-        final profileMap = await client
-            .from('profiles')
-            .select()
-            .eq('id', authUser.id)
-            .maybeSingle();
-        if (profileMap != null) {
-          final profile = UserProfile.fromMap(profileMap);
+        final profile = await _repo.fetchProfileById(authUser.id);
+        if (profile != null) {
           state = state.copyWith(
             currentUser: profile,
             users: state.users.any((u) => u.id == profile.id)
@@ -510,7 +565,6 @@ class LabSlotController extends Notifier<LabSlotState> {
 
     if (session != null) {
       await _activateLiveSyncForSession(
-        client,
         session.accessToken,
         resubscribe: true,
       );
@@ -519,34 +573,31 @@ class LabSlotController extends Notifier<LabSlotState> {
   }
 
   Future<void> _activateLiveSyncForSession(
-    SupabaseClient client,
     String? accessToken, {
     required bool resubscribe,
   }) async {
     if (accessToken != null && accessToken.isNotEmpty) {
       try {
-        await client.realtime.setAuth(accessToken);
+        await _repo.setRealtimeAuth(accessToken);
       } catch (_) {}
     }
     if (resubscribe || _realtimeChannel == null) {
-      await _teardownRealtimeSubscriptions(client);
-      _setupRealtimeSubscriptions(client);
+      await _teardownRealtimeSubscriptions();
+      _setupRealtimeSubscriptions();
     }
     _startLiveSyncPolling();
   }
 
-  Future<void> _teardownRealtimeSubscriptions(SupabaseClient client) async {
+  Future<void> _teardownRealtimeSubscriptions() async {
     final existing = _realtimeChannel;
     _realtimeChannel = null;
     if (existing != null) {
-      try {
-        await client.removeChannel(existing);
-      } catch (_) {}
+      await _repo.unsubscribeChannel(existing);
     }
   }
 
   void _startLiveSyncPolling() {
-    if (!SupabaseConfig.isLiveConnected) return;
+    if (!_repo.isLiveConnected) return;
     _liveSyncTimer?.cancel();
     _liveSyncTimer = Timer.periodic(const Duration(seconds: 8), (_) {
       if (state.currentUser != null && !_syncInFlight) {
@@ -555,29 +606,11 @@ class LabSlotController extends Notifier<LabSlotState> {
     });
   }
 
-  void _setupRealtimeSubscriptions(SupabaseClient client) {
-    if (_realtimeChannel != null) return;
-    final channelName =
-        'labslot-realtime-${DateTime.now().millisecondsSinceEpoch}';
-    final channel = client.channel(channelName);
-    const tables = [
-      'profiles',
-      'lab_rooms',
-      'pc_stations',
-      'bookings',
-      'maintenance_tickets',
-      'chat_messages',
-      'audit_logs',
-    ];
-    for (final table in tables) {
-      channel.onPostgresChanges(
-        event: PostgresChangeEvent.all,
-        schema: 'public',
-        table: table,
-        callback: (_) => _scheduleRealtimeSync(),
-      );
-    }
-    _realtimeChannel = channel.subscribe();
+  void _setupRealtimeSubscriptions() {
+    if (_realtimeChannel != null || !_repo.isLiveConnected) return;
+    _realtimeChannel = _repo.subscribeToOperationalTables(
+      _scheduleRealtimeSync,
+    );
   }
 
   void _scheduleRealtimeSync() {
@@ -588,13 +621,13 @@ class LabSlotController extends Notifier<LabSlotState> {
   }
 
   void _syncToCloud(
-    Future<void> Function(SupabaseClient client) task, {
+    Future<void> Function(LabSlotRepository repo) task, {
     String actionLabel = 'Cloud sync',
   }) {
-    final client = SupabaseConfig.clientOrNull;
-    if (client == null || !SupabaseConfig.isLiveConnected) return;
+    if (!_repo.isLiveConnected) return;
+    final repo = _repo;
     unawaited(
-      task(client).catchError((Object error) {
+      task(repo).catchError((Object error) {
         final detail = error is PostgrestException
             ? error.message
             : error.toString();
@@ -622,16 +655,13 @@ class LabSlotController extends Notifier<LabSlotState> {
 
     state = state.copyWith(auditLogs: [entry, ...state.auditLogs]);
     _syncToCloud(
-      (client) async {
-        await client.from('audit_logs').insert(entry.toMap());
-      },
+      (repo) => repo.insertAuditLog(entry),
       actionLabel: 'Audit log',
     );
   }
 
   Future<ActionResult> syncFromSupabase({bool silent = false}) async {
-    final client = SupabaseConfig.clientOrNull;
-    if (client == null || !SupabaseConfig.isLiveConnected) {
+    if (!_repo.isLiveConnected) {
       return const ActionResult.err('Supabase client is not initialized.');
     }
     if (_syncInFlight) {
@@ -650,90 +680,48 @@ class LabSlotController extends Notifier<LabSlotState> {
           now.difference(_lastGhostRpcAt!) >= const Duration(seconds: 30)) {
         _lastGhostRpcAt = now;
         try {
-          await client.rpc('release_expired_ghost_slots');
+          await _repo.releaseExpiredGhostSlotsRpc();
         } catch (_) {}
       }
 
-      final results = await Future.wait([
-        client.from('profiles').select().order('created_at', ascending: true),
-        client.from('lab_rooms').select().order('code', ascending: true),
-        client
-            .from('pc_stations')
-            .select()
-            .order('station_number', ascending: true),
-        client
-            .from('bookings')
-            .select()
-            .order('scheduled_start', ascending: false),
-        client
-            .from('maintenance_tickets')
-            .select()
-            .order('created_at', ascending: false),
-        client
-            .from('chat_messages')
-            .select()
-            .order('created_at', ascending: true),
-        client
-            .from('audit_logs')
-            .select()
-            .order('created_at', ascending: false)
-            .limit(100),
-      ]);
-
-      final loadedUsers = (results[0] as List)
-          .map((m) => UserProfile.fromMap(m))
-          .toList();
-      final loadedRooms = (results[1] as List)
-          .map((m) => LabRoom.fromMap(m))
-          .toList();
-      final loadedStations = (results[2] as List)
-          .map((m) => PcStation.fromMap(m))
-          .toList();
-      final loadedBookings = (results[3] as List)
-          .map((m) => Booking.fromMap(m))
-          .toList();
-      final loadedTickets = (results[4] as List)
-          .map((m) => MaintenanceTicket.fromMap(m))
-          .toList();
-      final loadedChats = (results[5] as List)
-          .map((m) => ChatMessage.fromMap(m))
-          .toList();
-      final loadedAudits = (results[6] as List)
-          .map((m) => AuditLog.fromMap(m))
-          .toList();
+      final snapshot = await _repo.fetchFullSnapshot();
 
       final currentId = state.currentUser?.id;
       UserProfile? updatedCurrent = state.currentUser;
       if (currentId != null) {
-        final match = loadedUsers.where((u) => u.id == currentId);
+        final match = snapshot.users.where((u) => u.id == currentId);
         if (match.isNotEmpty) {
           updatedCurrent = match.first;
         }
       }
 
       String nextSelectedRoomId = state.selectedRoomId;
-      if (loadedRooms.isEmpty) {
+      if (snapshot.rooms.isEmpty) {
         nextSelectedRoomId = '';
-      } else if (!loadedRooms.any((r) => r.id == nextSelectedRoomId)) {
-        nextSelectedRoomId = loadedRooms.first.id;
+      } else if (!snapshot.rooms.any((r) => r.id == nextSelectedRoomId)) {
+        nextSelectedRoomId = snapshot.rooms.first.id;
       }
 
       state = state.copyWith(
-        users: loadedUsers,
-        rooms: loadedRooms,
-        stations: loadedStations,
-        bookings: loadedBookings,
-        maintenanceTickets: loadedTickets,
-        chatMessages: loadedChats,
-        auditLogs: loadedAudits,
+        users: snapshot.users,
+        rooms: snapshot.rooms,
+        stations: snapshot.stations,
+        bookings: snapshot.bookings,
+        maintenanceTickets: snapshot.maintenanceTickets,
+        chatMessages: snapshot.chatMessages,
+        auditLogs: snapshot.auditLogs,
         currentUser: updatedCurrent,
         selectedRoomId: nextSelectedRoomId,
         isSyncing: false,
+        hasCompletedInitialSync: true,
       );
 
       return const ActionResult.ok('Synced live data from Supabase.');
     } catch (e) {
-      state = state.copyWith(isSyncing: false);
+      state = state.copyWith(
+        isSyncing: false,
+        hasCompletedInitialSync: true,
+      );
       return ActionResult.err('Sync failed: $e');
     } finally {
       _syncInFlight = false;
@@ -745,34 +733,10 @@ class LabSlotController extends Notifier<LabSlotState> {
   // ===========================================================================
   @visibleForTesting
   void switchActiveAccount(String userId) {
-    if (SupabaseConfig.isLiveConnected) return;
+    if (_repo.isLiveConnected) return;
     final match = state.users.where((u) => u.id == userId);
     if (match.isEmpty) return;
     state = state.copyWith(currentUser: match.first);
-  }
-
-  /// Resolves a 6-digit student ID to its registered email via the public RPC,
-  /// falling back to a direct query only if the RPC is unavailable on older schemas.
-  Future<String?> _resolveEmailByStudentId(
-    SupabaseClient client,
-    String studentId,
-  ) async {
-    try {
-      final rpcRes = await client.rpc(
-        'resolve_student_email_by_id',
-        params: {'p_student_id': studentId},
-      );
-      final resolved = rpcRes?.toString().trim();
-      return (resolved == null || resolved.isEmpty) ? null : resolved;
-    } on PostgrestException {
-      final profileById = await client
-          .from('profiles')
-          .select('email')
-          .eq('student_id_number', studentId)
-          .maybeSingle();
-      final fallback = profileById?['email']?.toString().trim();
-      return (fallback == null || fallback.isEmpty) ? null : fallback;
-    }
   }
 
   ActionResult _mapCloudAuthError(
@@ -780,9 +744,22 @@ class LabSlotController extends Notifier<LabSlotState> {
     required String fallbackPrefix,
   }) {
     final raw = error is AuthException ? error.message : error.toString();
-    if (raw.toLowerCase().contains('email not confirmed')) {
+    final lower = raw.toLowerCase();
+    if (lower.contains('email not confirmed')) {
       return const ActionResult.err(
         'Email not confirmed yet. Check your inbox for the verification link, or disable "Confirm email" in Supabase Auth settings.',
+      );
+    }
+    if (lower.contains('rate limit') ||
+        lower.contains('over_email_send_rate_limit') ||
+        lower.contains('for security purposes, you can only request this after')) {
+      return const ActionResult.err(
+        'Too many password reset requests. Please wait a minute before requesting another link.',
+      );
+    }
+    if (lower.contains('new password should be different')) {
+      return const ActionResult.err(
+        'Please choose a new password that is different from your previous password.',
       );
     }
     if (raw.contains('Failed to fetch') ||
@@ -796,6 +773,217 @@ class LabSlotController extends Notifier<LabSlotState> {
       return ActionResult.err(error.message);
     }
     return ActionResult.err('$fallbackPrefix: $error');
+  }
+
+  String _maskEmailForDisplay(String email) {
+    final parts = email.split('@');
+    if (parts.length != 2 || parts.first.isEmpty) return email;
+    final local = parts.first;
+    final domain = parts.last;
+    if (local.length <= 2) {
+      return '${local[0]}***@$domain';
+    }
+    return '${local.substring(0, 2)}***@$domain';
+  }
+
+  Future<ActionResult> requestPasswordReset({
+    required String identifier,
+  }) async {
+    final trimmedInput = identifier.trim();
+    if (trimmedInput.isEmpty) {
+      return const ActionResult.err(
+        'Please enter your registered Email or 6-Digit Student ID.',
+      );
+    }
+
+    final isSixDigitId = _sixDigitStudentIdRegex.hasMatch(trimmedInput);
+    String resolvedEmail = trimmedInput.toLowerCase();
+
+    if (!isSixDigitId &&
+        (!resolvedEmail.contains('@') || !resolvedEmail.contains('.'))) {
+      return const ActionResult.err(
+        'Please enter a valid email address or a 6-digit Student ID.',
+      );
+    }
+
+    if (_repo.isLiveConnected) {
+      try {
+        if (isSixDigitId) {
+          final lookedUpEmail = await _repo.resolveEmailByStudentId(
+            trimmedInput,
+          );
+          if (lookedUpEmail == null) {
+            return ActionResult.err(
+              'No student account found with Student ID "$trimmedInput".',
+            );
+          }
+          resolvedEmail = lookedUpEmail.toLowerCase();
+        }
+
+        await _repo.requestPasswordResetEmail(
+          email: resolvedEmail,
+          redirectTo: SupabaseConfig.passwordResetRedirectUrl,
+        );
+
+        if (isSixDigitId) {
+          return ActionResult.ok(
+            'Password reset link sent to ${_maskEmailForDisplay(resolvedEmail)}. Open the link on this device to set a new password.',
+          );
+        }
+        return ActionResult.ok(
+          'If an account exists for $resolvedEmail, a password reset link has been sent. Open the link on this device to set a new password.',
+        );
+      } catch (e) {
+        return _mapCloudAuthError(e, fallbackPrefix: 'Password reset failed');
+      }
+    }
+
+    // Offline unit-test mode
+    if (isSixDigitId) {
+      final byId = state.users.where((u) => u.studentIdNumber == trimmedInput);
+      if (byId.isEmpty) {
+        return ActionResult.err(
+          'No student account found with Student ID "$trimmedInput".',
+        );
+      }
+      resolvedEmail = byId.first.email.toLowerCase();
+    } else {
+      final byEmail = state.users.where(
+        (u) => u.email.toLowerCase() == resolvedEmail,
+      );
+      if (byEmail.isEmpty) {
+        return ActionResult.err(
+          'No account found with email "$resolvedEmail".',
+        );
+      }
+    }
+
+    _offlinePendingRecoveryEmail = resolvedEmail;
+    if (isSixDigitId) {
+      return ActionResult.ok(
+        'Password reset link sent to ${_maskEmailForDisplay(resolvedEmail)}. Open the link on this device to set a new password.',
+      );
+    }
+    return ActionResult.ok(
+      'If an account exists for $resolvedEmail, a password reset link has been sent. Open the link on this device to set a new password.',
+    );
+  }
+
+  @visibleForTesting
+  void enterPasswordRecoveryForTesting(String email) {
+    if (_repo.isLiveConnected) return;
+    final clean = email.trim().toLowerCase();
+    _offlinePendingRecoveryEmail = clean;
+    state = state.copyWith(
+      isPasswordRecoveryMode: true,
+      passwordRecoveryEmail: clean,
+      clearCurrentUser: true,
+      clearPendingAuthNotice: true,
+    );
+  }
+
+  Future<ActionResult> completePasswordReset({
+    required String newPassword,
+    required String confirmPassword,
+  }) async {
+    if (newPassword.length < 6) {
+      return const ActionResult.err(
+        'New password must be at least 6 characters long.',
+      );
+    }
+    if (confirmPassword.isEmpty) {
+      return const ActionResult.err('Please confirm your new password.');
+    }
+    if (newPassword != confirmPassword) {
+      return const ActionResult.err('Passwords do not match.');
+    }
+
+    if (_repo.isLiveConnected) {
+      if (_repo.currentSession == null) {
+        state = state.copyWith(
+          isPasswordRecoveryMode: false,
+          clearCurrentUser: true,
+        );
+        return const ActionResult.err(
+          'Your password recovery session expired. Please request a new reset link.',
+        );
+      }
+
+      try {
+        final recoveredEmail =
+            _repo.currentAuthUser?.email ?? state.passwordRecoveryEmail;
+        await _repo.updateCurrentUserPassword(newPassword);
+        await _teardownRealtimeSubscriptions();
+        _liveSyncTimer?.cancel();
+        _liveSyncTimer = null;
+        await _repo.signOut();
+
+        state = state.copyWith(
+          isPasswordRecoveryMode: false,
+          passwordRecoveryEmail: recoveredEmail,
+          pendingAuthNotice:
+              'Password updated successfully! Please sign in with your new password.',
+          pendingAuthNoticeIsError: false,
+          clearCurrentUser: true,
+          clearLastSyncError: true,
+          clearSelectedInboxTicket: true,
+          clearSelectedStudentTicket: true,
+        );
+        return const ActionResult.ok(
+          'Password updated successfully! Please sign in with your new password.',
+        );
+      } catch (e) {
+        return _mapCloudAuthError(e, fallbackPrefix: 'Password update failed');
+      }
+    }
+
+    // Offline unit-test mode
+    final targetEmail =
+        state.passwordRecoveryEmail ?? _offlinePendingRecoveryEmail;
+    if (targetEmail == null || targetEmail.isEmpty) {
+      return const ActionResult.err(
+        'No active password recovery session found.',
+      );
+    }
+    final matchingUsers = state.users.where(
+      (u) => u.email.toLowerCase() == targetEmail.toLowerCase(),
+    );
+    if (matchingUsers.isEmpty) {
+      return const ActionResult.err('Account no longer exists.');
+    }
+
+    _offlinePasswords[targetEmail.toLowerCase()] = newPassword;
+    _offlinePendingRecoveryEmail = null;
+    state = state.copyWith(
+      isPasswordRecoveryMode: false,
+      passwordRecoveryEmail: targetEmail.toLowerCase(),
+      pendingAuthNotice:
+          'Password updated successfully! Please sign in with your new password.',
+      pendingAuthNoticeIsError: false,
+      clearCurrentUser: true,
+      clearLastSyncError: true,
+    );
+    return const ActionResult.ok(
+      'Password updated successfully! Please sign in with your new password.',
+    );
+  }
+
+  Future<void> cancelPasswordRecovery() async {
+    _liveSyncTimer?.cancel();
+    _liveSyncTimer = null;
+    _offlinePendingRecoveryEmail = null;
+    if (_repo.isLiveConnected) {
+      await _teardownRealtimeSubscriptions();
+      try {
+        await _repo.signOut();
+      } catch (_) {}
+    }
+    state = state.copyWith(
+      isPasswordRecoveryMode: false,
+      clearPasswordRecoveryEmail: true,
+      clearCurrentUser: true,
+      clearLastSyncError: true,
+    );
   }
 
   Future<ActionResult> signInWithCredentials({
@@ -812,12 +1000,10 @@ class LabSlotController extends Notifier<LabSlotState> {
     String resolvedEmail = trimmedInput.toLowerCase();
     final isSixDigitId = _sixDigitStudentIdRegex.hasMatch(trimmedInput);
 
-    if (SupabaseConfig.isLiveConnected) {
-      final client = SupabaseConfig.clientOrNull!;
+    if (_repo.isLiveConnected) {
       try {
         if (isSixDigitId) {
-          final lookedUpEmail = await _resolveEmailByStudentId(
-            client,
+          final lookedUpEmail = await _repo.resolveEmailByStudentId(
             trimmedInput,
           );
           if (lookedUpEmail == null) {
@@ -828,7 +1014,7 @@ class LabSlotController extends Notifier<LabSlotState> {
           resolvedEmail = lookedUpEmail.toLowerCase();
         }
 
-        final res = await client.auth.signInWithPassword(
+        final res = await _repo.signInWithPassword(
           email: resolvedEmail,
           password: password,
         );
@@ -836,15 +1022,11 @@ class LabSlotController extends Notifier<LabSlotState> {
           return const ActionResult.err('Invalid login credentials.');
         }
 
-        final profileMap = await client
-            .from('profiles')
-            .select()
-            .eq('id', res.user!.id)
-            .maybeSingle();
+        final existingProfile = await _repo.fetchProfileById(res.user!.id);
 
         final UserProfile profile;
-        if (profileMap != null) {
-          profile = UserProfile.fromMap(profileMap);
+        if (existingProfile != null) {
+          profile = existingProfile;
         } else {
           final meta = res.user!.userMetadata ?? const <String, dynamic>{};
           final metaRole = UserRole.fromString(
@@ -862,7 +1044,7 @@ class LabSlotController extends Notifier<LabSlotState> {
             courseDepartment:
                 meta['course_department']?.toString() ?? 'Campus Department',
           );
-          await client.from('profiles').upsert(profile.toMap());
+          await _repo.upsertProfile(profile);
         }
 
         state = state.copyWith(
@@ -870,10 +1052,10 @@ class LabSlotController extends Notifier<LabSlotState> {
           users: state.users.any((u) => u.id == profile.id)
               ? state.users
               : [profile, ...state.users],
+          hasCompletedInitialSync: state.rooms.isNotEmpty,
           clearLastSyncError: true,
         );
         await _activateLiveSyncForSession(
-          client,
           res.session?.accessToken,
           resubscribe: true,
         );
@@ -955,12 +1137,10 @@ class LabSlotController extends Notifier<LabSlotState> {
 
     String newUserId = _nextId('usr');
 
-    if (SupabaseConfig.isLiveConnected) {
-      final client = SupabaseConfig.clientOrNull!;
+    if (_repo.isLiveConnected) {
       try {
         if (effectiveStudentId != null) {
-          final existingEmail = await _resolveEmailByStudentId(
-            client,
+          final existingEmail = await _repo.resolveEmailByStudentId(
             effectiveStudentId,
           );
           if (existingEmail != null) {
@@ -970,10 +1150,10 @@ class LabSlotController extends Notifier<LabSlotState> {
           }
         }
 
-        final authRes = await client.auth.signUp(
+        final authRes = await _repo.signUp(
           email: cleanEmail,
           password: password,
-          data: {
+          metadata: {
             'full_name': cleanName,
             'student_id_number': ?effectiveStudentId,
             'course_department': cleanDept,
@@ -999,7 +1179,7 @@ class LabSlotController extends Notifier<LabSlotState> {
 
         // If Confirm Email is ON in Supabase Auth, session is null until verified.
         // The database trigger `handle_new_user` has already created the profile row;
-        // calling client.from('profiles').upsert(...) as anon would trigger RLS 42501.
+        // calling upsert as anon would trigger RLS 42501.
         if (authRes.session == null) {
           return ActionResult.ok(
             'Account created for $cleanName! Please check $cleanEmail and confirm your email before signing in.',
@@ -1008,15 +1188,11 @@ class LabSlotController extends Notifier<LabSlotState> {
 
         // Fetch profile auto-provisioned by `on_auth_user_created` trigger;
         // only insert from client if trigger row is absent.
-        final existingProfileMap = await client
-            .from('profiles')
-            .select()
-            .eq('id', newUserId)
-            .maybeSingle();
+        final existingProfile = await _repo.fetchProfileById(newUserId);
 
         final UserProfile newProfile;
-        if (existingProfileMap != null) {
-          newProfile = UserProfile.fromMap(existingProfileMap);
+        if (existingProfile != null) {
+          newProfile = existingProfile;
         } else {
           newProfile = UserProfile(
             id: newUserId,
@@ -1026,7 +1202,7 @@ class LabSlotController extends Notifier<LabSlotState> {
             role: role,
             courseDepartment: cleanDept,
           );
-          await client.from('profiles').insert(newProfile.toMap());
+          await _repo.insertProfile(newProfile);
         }
 
         state = state.copyWith(
@@ -1035,10 +1211,10 @@ class LabSlotController extends Notifier<LabSlotState> {
             ...state.users.where((u) => u.id != newProfile.id),
           ],
           currentUser: newProfile,
+          hasCompletedInitialSync: state.rooms.isNotEmpty,
           clearLastSyncError: true,
         );
         await _activateLiveSyncForSession(
-          client,
           authRes.session?.accessToken,
           resubscribe: true,
         );
@@ -1096,18 +1272,17 @@ class LabSlotController extends Notifier<LabSlotState> {
   void signOut() {
     _liveSyncTimer?.cancel();
     _liveSyncTimer = null;
-    if (SupabaseConfig.isLiveConnected) {
-      final client = SupabaseConfig.clientOrNull;
-      if (client != null) {
-        unawaited(_teardownRealtimeSubscriptions(client));
-        unawaited(client.auth.signOut());
-      }
+    if (_repo.isLiveConnected) {
+      unawaited(_teardownRealtimeSubscriptions());
+      unawaited(_repo.signOut());
     }
     state = state.copyWith(
       clearCurrentUser: true,
       clearLastSyncError: true,
       clearSelectedInboxTicket: true,
       clearSelectedStudentTicket: true,
+      isPasswordRecoveryMode: false,
+      clearPasswordRecoveryEmail: true,
     );
   }
 
@@ -1237,13 +1412,10 @@ class LabSlotController extends Notifier<LabSlotState> {
     );
 
     final updatedStation = updatedStations[stationIndex];
-    _syncToCloud((client) async {
-      await client.from('bookings').insert(newBooking.toMap());
-      await client
-          .from('pc_stations')
-          .update({'status': updatedStation.status.dbValue})
-          .eq('id', updatedStation.id);
-    }, actionLabel: 'Reservation');
+    _syncToCloud(
+      (repo) => repo.insertBookingAndUpdateStation(newBooking, updatedStation),
+      actionLabel: 'Reservation',
+    );
 
     return ActionResult.ok(
       'Reserved ${station.stationNumber} in ${room.code}! Present QR pass ($qrCode) within 10 minutes.',
@@ -1286,18 +1458,13 @@ class LabSlotController extends Notifier<LabSlotState> {
     final targetStation = updatedStations.where(
       (s) => s.id == booking.stationId,
     );
-    _syncToCloud((client) async {
-      await client
-          .from('bookings')
-          .update({'status': updatedBooking.status.dbValue})
-          .eq('id', updatedBooking.id);
-      if (targetStation.isNotEmpty) {
-        await client
-            .from('pc_stations')
-            .update({'status': targetStation.first.status.dbValue})
-            .eq('id', targetStation.first.id);
-      }
-    }, actionLabel: 'Cancel booking');
+    _syncToCloud(
+      (repo) => repo.updateBookingAndStationStatus(
+        updatedBooking,
+        targetStation.isEmpty ? null : targetStation.first,
+      ),
+      actionLabel: 'Cancel booking',
+    );
 
     return ActionResult.ok(
       'Reservation for ${booking.stationNumber} has been cancelled and released.',
@@ -1360,27 +1527,14 @@ class LabSlotController extends Notifier<LabSlotState> {
       (s) => s.id == booking.stationId,
     );
     final penalizedUser = updatedUsers.where((u) => u.id == booking.studentId);
-    _syncToCloud((client) async {
-      await client
-          .from('bookings')
-          .update({'status': expiredBooking.status.dbValue})
-          .eq('id', expiredBooking.id);
-      if (releasedStation.isNotEmpty) {
-        await client
-            .from('pc_stations')
-            .update({'status': releasedStation.first.status.dbValue})
-            .eq('id', releasedStation.first.id);
-      }
-      if (penalizedUser.isNotEmpty) {
-        await client
-            .from('profiles')
-            .update({
-              'strike_count': penalizedUser.first.strikeCount,
-              'is_suspended': penalizedUser.first.isSuspended,
-            })
-            .eq('id', penalizedUser.first.id);
-      }
-    }, actionLabel: 'Grace period expiry');
+    _syncToCloud(
+      (repo) => repo.expireBookingWithStrike(
+        booking: expiredBooking,
+        station: releasedStation.isEmpty ? null : releasedStation.first,
+        penalizedUser: penalizedUser.isEmpty ? null : penalizedUser.first,
+      ),
+      actionLabel: 'Grace period expiry',
+    );
 
     return ActionResult.ok(
       '10-minute grace period expired: ${booking.stationNumber} auto-released to Available and +1 no-show strike recorded.',
@@ -1472,18 +1626,13 @@ class LabSlotController extends Notifier<LabSlotState> {
     );
 
     final quarantinedStation = updatedStations[stationIdx];
-    _syncToCloud((client) async {
-      await client.from('maintenance_tickets').insert(ticket.toMap());
-      await client
-          .from('pc_stations')
-          .update({
-            'status': quarantinedStation.status.dbValue,
-            'is_defective': quarantinedStation.isDefective,
-            'defect_category': quarantinedStation.defectCategory,
-            'defect_notes': quarantinedStation.defectNotes,
-          })
-          .eq('id', quarantinedStation.id);
-    }, actionLabel: 'Defect report');
+    _syncToCloud(
+      (repo) => repo.insertMaintenanceTicketAndQuarantineStation(
+        ticket,
+        quarantinedStation,
+      ),
+      actionLabel: 'Defect report',
+    );
     _recordAuditLog(
       action: 'PC_QUARANTINED',
       details:
@@ -1656,9 +1805,10 @@ class LabSlotController extends Notifier<LabSlotState> {
       latestAt: msg.createdAt,
     );
 
-    _syncToCloud((client) async {
-      await client.from('chat_messages').insert(msg.toMap());
-    }, actionLabel: 'Create ticket');
+    _syncToCloud(
+      (repo) => repo.insertSupportTicketMessage(msg),
+      actionLabel: 'Create ticket',
+    );
     _recordAuditLog(
       action: 'SUPPORT_TICKET_CREATED',
       details: '[${topic.shortLabel}] "$cleanTitle" (${room.code} • $effectiveStation)',
@@ -1786,18 +1936,10 @@ class LabSlotController extends Notifier<LabSlotState> {
       latestAt: msg.createdAt,
     );
 
-    _syncToCloud((client) async {
-      await client
-          .from('chat_messages')
-          .update({
-            'is_resolved': false,
-            'resolved_at': null,
-            'resolved_by_name': null,
-          })
-          .eq('ticket_id', effectiveTicketId)
-          .eq('is_resolved', true);
-      await client.from('chat_messages').insert(msg.toMap());
-    }, actionLabel: 'Send message');
+    _syncToCloud(
+      (repo) => repo.reopenAndInsertSupportMessage(effectiveTicketId, msg),
+      actionLabel: 'Send message',
+    );
     return const ActionResult.ok('Support message sent.');
   }
 
@@ -1826,16 +1968,15 @@ class LabSlotController extends Notifier<LabSlotState> {
       markTicketViewed(ticketId);
     }
 
-    _syncToCloud((client) async {
-      await client
-          .from('chat_messages')
-          .update({
-            'is_resolved': true,
-            'resolved_at': now.toUtc().toIso8601String(),
-            'resolved_by_name': resolverName,
-          })
-          .eq('ticket_id', ticketId);
-    }, actionLabel: 'Resolve ticket');
+    _syncToCloud(
+      (repo) => repo.setSupportTicketResolution(
+        ticketId: ticketId,
+        isResolved: true,
+        resolvedAt: now,
+        resolvedByName: resolverName,
+      ),
+      actionLabel: 'Resolve ticket',
+    );
     _recordAuditLog(
       action: 'CHAT_RESOLVED',
       details:
@@ -1859,16 +2000,13 @@ class LabSlotController extends Notifier<LabSlotState> {
 
     state = state.copyWith(chatMessages: updated);
 
-    _syncToCloud((client) async {
-      await client
-          .from('chat_messages')
-          .update({
-            'is_resolved': false,
-            'resolved_at': null,
-            'resolved_by_name': null,
-          })
-          .eq('ticket_id', ticketId);
-    }, actionLabel: 'Reopen ticket');
+    _syncToCloud(
+      (repo) => repo.setSupportTicketResolution(
+        ticketId: ticketId,
+        isResolved: false,
+      ),
+      actionLabel: 'Reopen ticket',
+    );
     _recordAuditLog(
       action: 'CHAT_REOPENED',
       details:
@@ -1944,23 +2082,15 @@ class LabSlotController extends Notifier<LabSlotState> {
     );
 
     final checkedInBooking = updatedBookings[idx];
-    _syncToCloud((client) async {
-      await client
-          .from('bookings')
-          .update({
-            'status': checkedInBooking.status.dbValue,
-            'check_in_time': checkedInBooking.checkInTime
-                ?.toUtc()
-                .toIso8601String(),
-          })
-          .eq('id', checkedInBooking.id);
-      if (stationIdx != -1) {
-        await client
-            .from('pc_stations')
-            .update({'status': updatedStations[stationIdx].status.dbValue})
-            .eq('id', updatedStations[stationIdx].id);
-      }
-    }, actionLabel: 'Check-in');
+    final occupiedStation =
+        stationIdx != -1 ? updatedStations[stationIdx] : null;
+    _syncToCloud(
+      (repo) => repo.checkInBooking(
+        booking: checkedInBooking,
+        station: occupiedStation,
+      ),
+      actionLabel: 'Check-in',
+    );
     _recordAuditLog(
       action: 'STUDENT_CHECK_IN',
       details: 'Checked in ${booking.studentName} at ${booking.stationNumber}',
@@ -2010,23 +2140,13 @@ class LabSlotController extends Notifier<LabSlotState> {
     final freedStation = updatedStations.where(
       (s) => s.id == booking.stationId,
     );
-    _syncToCloud((client) async {
-      await client
-          .from('bookings')
-          .update({
-            'status': completedBooking.status.dbValue,
-            'check_out_time': completedBooking.checkOutTime
-                ?.toUtc()
-                .toIso8601String(),
-          })
-          .eq('id', completedBooking.id);
-      if (freedStation.isNotEmpty) {
-        await client
-            .from('pc_stations')
-            .update({'status': freedStation.first.status.dbValue})
-            .eq('id', freedStation.first.id);
-      }
-    }, actionLabel: 'Check-out');
+    _syncToCloud(
+      (repo) => repo.checkOutBooking(
+        booking: completedBooking,
+        station: freedStation.isEmpty ? null : freedStation.first,
+      ),
+      actionLabel: 'Check-out',
+    );
     _recordAuditLog(
       action: 'STUDENT_CHECK_OUT',
       details:
@@ -2082,33 +2202,14 @@ class LabSlotController extends Notifier<LabSlotState> {
     final releasedStations = updatedStations
         .where((s) => affectedStationIds.contains(s.id))
         .toList();
-    _syncToCloud((client) async {
-      await client
-          .from('lab_rooms')
-          .update({
-            'code': updatedRoom.code,
-            'name': updatedRoom.name,
-            'building_floor': updatedRoom.buildingFloor,
-            'status': updatedRoom.status.dbValue,
-            'total_capacity': updatedRoom.totalCapacity,
-            'open_time': updatedRoom.openTime,
-            'close_time': updatedRoom.closeTime,
-            'current_subject_note': updatedRoom.currentSubjectNote,
-          })
-          .eq('id', updatedRoom.id);
-      for (final cancelled in cancelledBookings) {
-        await client
-            .from('bookings')
-            .update({'status': cancelled.status.dbValue})
-            .eq('id', cancelled.id);
-      }
-      for (final station in releasedStations) {
-        await client
-            .from('pc_stations')
-            .update({'status': station.status.dbValue})
-            .eq('id', station.id);
-      }
-    }, actionLabel: 'Room update');
+    _syncToCloud(
+      (repo) => repo.updateRoomAndReleaseBookings(
+        room: updatedRoom,
+        cancelledBookings: cancelledBookings,
+        releasedStations: releasedStations,
+      ),
+      actionLabel: 'Room update',
+    );
 
     return cancelledBookings.length;
   }
@@ -2207,28 +2308,13 @@ class LabSlotController extends Notifier<LabSlotState> {
     final restoredStation = updatedStations.where(
       (s) => s.id == ticket.stationId,
     );
-    _syncToCloud((client) async {
-      await client
-          .from('maintenance_tickets')
-          .update({
-            'is_resolved': true,
-            'repair_notes': resolvedTicket.repairNotes,
-            'resolved_by_name': resolvedTicket.resolvedByName,
-            'resolved_at': resolvedTicket.resolvedAt?.toUtc().toIso8601String(),
-          })
-          .eq('id', resolvedTicket.id);
-      if (restoredStation.isNotEmpty) {
-        await client
-            .from('pc_stations')
-            .update({
-              'status': restoredStation.first.status.dbValue,
-              'is_defective': false,
-              'defect_category': null,
-              'defect_notes': null,
-            })
-            .eq('id', restoredStation.first.id);
-      }
-    }, actionLabel: 'Resolve maintenance');
+    _syncToCloud(
+      (repo) => repo.resolveMaintenanceTicketAndRestoreStation(
+        resolvedTicket,
+        restoredStation.isEmpty ? null : restoredStation.first,
+      ),
+      actionLabel: 'Resolve maintenance',
+    );
     _recordAuditLog(
       action: 'MAINTENANCE_RESOLVED',
       details:
@@ -2295,12 +2381,10 @@ class LabSlotController extends Notifier<LabSlotState> {
           : state.selectedRoomId,
     );
 
-    _syncToCloud((client) async {
-      await client.from('lab_rooms').insert(newRoom.toMap());
-      await client
-          .from('pc_stations')
-          .insert(newStations.map((s) => s.toMap()).toList());
-    }, actionLabel: 'Create lab room');
+    _syncToCloud(
+      (repo) => repo.createRoomWithStations(newRoom, newStations),
+      actionLabel: 'Create lab room',
+    );
     _recordAuditLog(
       action: 'ROOM_CREATED',
       details:
@@ -2415,9 +2499,10 @@ class LabSlotController extends Notifier<LabSlotState> {
       selectedRoomId: nextSelected,
     );
 
-    _syncToCloud((client) async {
-      await client.from('lab_rooms').delete().eq('id', roomId);
-    });
+    _syncToCloud(
+      (repo) => repo.deleteRoom(roomId),
+      actionLabel: 'Delete lab room',
+    );
     _recordAuditLog(
       action: 'ROOM_DELETED',
       details: 'Removed laboratory ${room.code} (${room.name})',
@@ -2471,15 +2556,10 @@ class LabSlotController extends Notifier<LabSlotState> {
       bookings: remainingBookings,
     );
 
-    _syncToCloud((client) async {
-      await client.from('pc_stations').delete().eq('id', stationId);
-      if (updatedRoom != null) {
-        await client
-            .from('lab_rooms')
-            .update({'total_capacity': updatedRoom!.totalCapacity})
-            .eq('id', updatedRoom!.id);
-      }
-    }, actionLabel: 'Delete PC station');
+    _syncToCloud(
+      (repo) => repo.deleteStationAndSyncRoomCapacity(stationId, updatedRoom),
+      actionLabel: 'Delete PC station',
+    );
     _recordAuditLog(
       action: 'PC_DELETED',
       details: 'Removed ${station.stationNumber} from ${updatedRoom?.code ?? station.roomId}',
@@ -2525,17 +2605,10 @@ class LabSlotController extends Notifier<LabSlotState> {
       );
       state = state.copyWith(stations: updatedStations);
       final target = updatedStations[existingIdx];
-      _syncToCloud((client) async {
-        await client
-            .from('pc_stations')
-            .update({
-              'cpu': target.cpu,
-              'ram_gb': target.ramGb,
-              'gpu': target.gpu,
-              'installed_software': target.installedSoftware,
-            })
-            .eq('id', target.id);
-      }, actionLabel: 'Update workstation');
+      _syncToCloud(
+        (repo) => repo.updateStationSpecs(target),
+        actionLabel: 'Update workstation',
+      );
       _recordAuditLog(
         action: 'PC_UPDATED',
         details: 'Updated specs for $cleanNumber in room $roomId',
@@ -2568,15 +2641,13 @@ class LabSlotController extends Notifier<LabSlotState> {
       }).toList();
 
       state = state.copyWith(rooms: updatedRooms, stations: updatedStations);
-      _syncToCloud((client) async {
-        await client.from('pc_stations').insert(newStation.toMap());
-        if (updatedRoom != null) {
-          await client
-              .from('lab_rooms')
-              .update({'total_capacity': updatedRoom!.totalCapacity})
-              .eq('id', updatedRoom!.id);
-        }
-      }, actionLabel: 'Add workstation');
+      _syncToCloud(
+        (repo) => repo.insertStationAndSyncRoomCapacity(
+          newStation,
+          updatedRoom,
+        ),
+        actionLabel: 'Add workstation',
+      );
       _recordAuditLog(
         action: 'PC_ADDED',
         details: 'Added workstation $cleanNumber to room $roomId',
@@ -2605,15 +2676,10 @@ class LabSlotController extends Notifier<LabSlotState> {
 
     state = state.copyWith(users: updatedUsers, currentUser: updatedCurrent);
     final targetUser = updatedUsers[idx];
-    _syncToCloud((client) async {
-      await client
-          .from('profiles')
-          .update({
-            'role': targetUser.role.dbValue,
-            'student_id_number': targetUser.studentIdNumber,
-          })
-          .eq('id', targetUser.id);
-    }, actionLabel: 'Update user role');
+    _syncToCloud(
+      (repo) => repo.updateUserRole(targetUser),
+      actionLabel: 'Update user role',
+    );
     _recordAuditLog(
       action: 'ROLE_UPDATED',
       details: 'Assigned role "${newRole.label}" to ${targetUser.fullName}',
@@ -2642,15 +2708,10 @@ class LabSlotController extends Notifier<LabSlotState> {
 
     state = state.copyWith(users: updatedUsers, currentUser: updatedCurrent);
     final targetUser = updatedUsers[idx];
-    _syncToCloud((client) async {
-      await client
-          .from('profiles')
-          .update({
-            'strike_count': targetUser.strikeCount,
-            'is_suspended': targetUser.isSuspended,
-          })
-          .eq('id', targetUser.id);
-    }, actionLabel: 'Update strikes');
+    _syncToCloud(
+      (repo) => repo.updateUserStrikes(targetUser),
+      actionLabel: 'Update strikes',
+    );
     _recordAuditLog(
       action: 'STRIKES_UPDATED',
       details:
