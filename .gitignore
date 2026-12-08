@@ -47,12 +47,15 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 
-# Local planning, use case, and environment files (excluded from repository)
+# Local planning, thesis documentation, use case, and environment files (excluded from repository)
 LabSlot_Project_Plan_and_Modules.md
 LabSlot_Use_Case_Diagram.drawio
 LabSlot_Use_Cases_Activity.md
 LabSlot_Use_Case_Diagram.svg
 *.drawio
+docs/
+*.docx
+~$*.docx
 .env
 .env.*
 !.env.example
