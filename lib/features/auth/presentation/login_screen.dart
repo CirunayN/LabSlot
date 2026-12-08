@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,6 +29,48 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _obscureConfirmPassword = true;
   bool _showConfirmErrorOnEmpty = false;
   bool _isLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final state = ref.read(labSlotProvider);
+      final recoveredEmail = state.passwordRecoveryEmail;
+      if (recoveredEmail != null &&
+          recoveredEmail.isNotEmpty &&
+          _identifierController.text.isEmpty) {
+        _identifierController.text = recoveredEmail;
+        ref.read(labSlotProvider.notifier).clearPasswordRecoveryEmail();
+      }
+      final notice = state.pendingAuthNotice;
+      if (notice != null && notice.isNotEmpty) {
+        _showAuthNotice(notice, isError: state.pendingAuthNoticeIsError);
+        ref.read(labSlotProvider.notifier).clearPendingAuthNotice();
+      }
+    });
+  }
+
+  void _showAuthNotice(String message, {required bool isError}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: isError
+            ? AppTheme.reservedRed
+            : AppTheme.availableGreen,
+      ),
+    );
+  }
+
+  Future<void> _openForgotPasswordDialog() async {
+    final initialIdentifier = _identifierController.text.trim();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) =>
+          _ForgotPasswordDialog(initialIdentifier: initialIdentifier),
+    );
+  }
 
   @override
   void dispose() {
@@ -137,6 +181,30 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final isPhone = MediaQuery.sizeOf(context).width < 600;
+
+    ref.listen<LabSlotState>(labSlotProvider, (prev, next) {
+      final notice = next.pendingAuthNotice;
+      if (notice != null &&
+          notice.isNotEmpty &&
+          notice != prev?.pendingAuthNotice &&
+          mounted) {
+        _showAuthNotice(notice, isError: next.pendingAuthNoticeIsError);
+        Future.microtask(
+          ref.read(labSlotProvider.notifier).clearPendingAuthNotice,
+        );
+      }
+      final recoveredEmail = next.passwordRecoveryEmail;
+      if (recoveredEmail != null &&
+          recoveredEmail.isNotEmpty &&
+          recoveredEmail != prev?.passwordRecoveryEmail &&
+          !next.isPasswordRecoveryMode &&
+          mounted) {
+        _identifierController.text = recoveredEmail;
+        Future.microtask(
+          ref.read(labSlotProvider.notifier).clearPasswordRecoveryEmail,
+        );
+      }
+    });
 
     return Scaffold(
       body: Container(
@@ -316,9 +384,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 : TextInputAction.done,
                             onChanged: (_) {
                               if (_isSignUpMode) {
-                                ScaffoldMessenger.of(
-                                  context,
-                                ).hideCurrentSnackBar();
+                                ScaffoldMessenger.of(context)
+                                    .hideCurrentSnackBar();
                                 setState(() {});
                               }
                             },
@@ -361,12 +428,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               autofillHints: const [],
                               textInputAction: TextInputAction.done,
                               onChanged: (_) {
-                                ScaffoldMessenger.of(
-                                  context,
-                                ).hideCurrentSnackBar();
+                                ScaffoldMessenger.of(context)
+                                    .hideCurrentSnackBar();
                                 setState(() {
                                   if (_showConfirmErrorOnEmpty &&
-                                      _confirmPasswordController.text
+                                      _confirmPasswordController
+                                          .text
                                           .isNotEmpty) {
                                     _showConfirmErrorOnEmpty = false;
                                   }
@@ -422,7 +489,36 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               ),
                             ],
                           ],
-                          const SizedBox(height: 22),
+                          if (!_isSignUpMode) ...[
+                            const SizedBox(height: 6),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                key: const Key('forgot-password-button'),
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 4,
+                                  ),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                onPressed: _isLoading
+                                    ? null
+                                    : _openForgotPasswordDialog,
+                                child: const Text(
+                                  'Forgot Password?',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                          ] else
+                            const SizedBox(height: 22),
                           SizedBox(
                             width: double.infinity,
                             child: ElevatedButton.icon(
@@ -457,6 +553,256 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _ForgotPasswordDialog extends ConsumerStatefulWidget {
+  const _ForgotPasswordDialog({required this.initialIdentifier});
+
+  final String initialIdentifier;
+
+  @override
+  ConsumerState<_ForgotPasswordDialog> createState() =>
+      _ForgotPasswordDialogState();
+}
+
+class _ForgotPasswordDialogState extends ConsumerState<_ForgotPasswordDialog> {
+  late final TextEditingController _identifierController;
+  bool _isSending = false;
+  String? _errorMessage;
+  String? _successMessage;
+  int _resendCooldownSeconds = 0;
+  Timer? _cooldownTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _identifierController = TextEditingController(
+      text: widget.initialIdentifier,
+    );
+  }
+
+  @override
+  void dispose() {
+    _cooldownTimer?.cancel();
+    _identifierController.dispose();
+    super.dispose();
+  }
+
+  void _startCooldown() {
+    _cooldownTimer?.cancel();
+    setState(() => _resendCooldownSeconds = 60);
+    _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_resendCooldownSeconds <= 1) {
+        timer.cancel();
+        setState(() => _resendCooldownSeconds = 0);
+      } else {
+        setState(() => _resendCooldownSeconds--);
+      }
+    });
+  }
+
+  Future<void> _submitResetRequest() async {
+    if (_isSending || _resendCooldownSeconds > 0) return;
+
+    setState(() {
+      _isSending = true;
+      _errorMessage = null;
+    });
+
+    final res = await ref
+        .read(labSlotProvider.notifier)
+        .requestPasswordReset(identifier: _identifierController.text);
+
+    if (!mounted) return;
+    setState(() {
+      _isSending = false;
+      if (res.success) {
+        _successMessage = res.message;
+        _errorMessage = null;
+      } else {
+        _errorMessage = res.message;
+      }
+    });
+
+    if (res.success) {
+      _startCooldown();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasSent = _successMessage != null;
+
+    return AlertDialog(
+      title: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFF6FF),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(
+              Icons.lock_reset_rounded,
+              color: AppTheme.primaryBlue,
+              size: 20,
+            ),
+          ),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Text(
+              'Reset Password',
+              style: TextStyle(
+                fontSize: 17.5,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+          ),
+        ],
+      ),
+      content: SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                hasSent
+                    ? 'Check your email inbox (and spam folder) for your LabSlot recovery link. Open it on this device to set a new password.'
+                    : 'Enter your registered Email address or 6-Digit Student ID and we will send you a password reset link.',
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: AppTheme.textSecondary,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                key: const Key('forgot-password-identifier-field'),
+                controller: _identifierController,
+                keyboardType: TextInputType.emailAddress,
+                autofillHints: const [],
+                textInputAction: TextInputAction.done,
+                onChanged: (_) {
+                  if (_errorMessage != null) {
+                    setState(() => _errorMessage = null);
+                  }
+                },
+                onSubmitted: (_) => _submitResetRequest(),
+                decoration: const InputDecoration(
+                  labelText: 'Email or 6-Digit Student ID',
+                  hintText: 'e.g., 556466 or student@campus.edu',
+                  prefixIcon: Icon(Icons.person_outline_rounded),
+                ),
+              ),
+              if (_errorMessage != null) ...[
+                const SizedBox(height: 12),
+                Container(
+                  key: const Key('forgot-password-error-banner'),
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(11),
+                  decoration: BoxDecoration(
+                    color: AppTheme.reservedBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppTheme.reservedRed.withValues(alpha: 0.3),
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.error_outline_rounded,
+                        size: 17,
+                        color: AppTheme.reservedRed,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _errorMessage!,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.reservedRed,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (_successMessage != null) ...[
+                const SizedBox(height: 12),
+                Container(
+                  key: const Key('forgot-password-success-banner'),
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(11),
+                  decoration: BoxDecoration(
+                    color: AppTheme.availableBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppTheme.availableGreen.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.mark_email_read_outlined,
+                        size: 18,
+                        color: AppTheme.availableGreen,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _successMessage!,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.availableGreen,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: const Key('forgot-password-close-button'),
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(hasSent ? 'Back to Sign In' : 'Cancel'),
+        ),
+        ElevatedButton.icon(
+          key: const Key('forgot-password-submit-button'),
+          onPressed: (_isSending || _resendCooldownSeconds > 0)
+              ? null
+              : _submitResetRequest,
+          icon: Icon(
+            hasSent ? Icons.refresh_rounded : Icons.send_rounded,
+            size: 17,
+          ),
+          label: Text(
+            _isSending
+                ? 'Sending...'
+                : _resendCooldownSeconds > 0
+                ? 'Resend (${_resendCooldownSeconds}s)'
+                : (hasSent ? 'Resend Link' : 'Send Reset Link'),
+          ),
+        ),
+      ],
     );
   }
 }
