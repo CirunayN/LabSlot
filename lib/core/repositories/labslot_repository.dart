@@ -133,6 +133,22 @@ class LabSlotRepository {
     await _client!.from('profiles').insert(profile.toMap());
   }
 
+  Future<void> updateUserProfileDetails(UserProfile profile) async {
+    await _client!
+        .from('profiles')
+        .update({
+          'full_name': profile.fullName,
+          'student_id_number':
+              (profile.role == UserRole.student &&
+                      profile.studentIdNumber != null &&
+                      profile.studentIdNumber!.trim().isNotEmpty)
+                  ? profile.studentIdNumber!.trim()
+                  : null,
+          'course_department': profile.courseDepartment,
+        })
+        .eq('id', profile.id);
+  }
+
   // ===========================================================================
   // REALTIME SUBSCRIPTIONS & FULL SNAPSHOT FETCH
   // ===========================================================================

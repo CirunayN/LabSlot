@@ -4,8 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Local key-value data-access service persisting per-user UI read markers
-/// (last-viewed support ticket timestamps and last-viewed booking pass status)
-/// across application restarts.
+/// and client preferences (such as 30-minute booking reminder toggles) across
+/// application restarts.
 class LocalPreferencesRepository {
   const LocalPreferencesRepository();
 
@@ -13,6 +13,8 @@ class LocalPreferencesRepository {
       'labslot_viewed_chat_threads_v1';
   static const String _viewedBookingStorageKey =
       'labslot_viewed_booking_pass_v1';
+  static const String _bookingRemindersStorageKey =
+      'labslot_booking_reminders_v1';
 
   Future<Map<String, DateTime>> loadViewedChatThreads() async {
     try {
@@ -66,6 +68,31 @@ class LocalPreferencesRepository {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_viewedBookingStorageKey, jsonEncode(map));
+    } catch (_) {}
+  }
+
+  Future<Map<String, bool>> loadBookingReminders() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_bookingRemindersStorageKey);
+      if (raw == null || raw.isEmpty) return const {};
+      final decoded = jsonDecode(raw) as Map;
+      final parsed = <String, bool>{};
+      decoded.forEach((k, v) {
+        if (v is bool) {
+          parsed[k.toString()] = v;
+        }
+      });
+      return parsed;
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  Future<void> saveBookingReminders(Map<String, bool> map) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_bookingRemindersStorageKey, jsonEncode(map));
     } catch (_) {}
   }
 }

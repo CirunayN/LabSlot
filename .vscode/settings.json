@@ -1,0 +1,6 @@
+{
+    "cmake.sourceDirectory": "C:/Users/Cirunay/Desktop/Projects/Flutter/LabSlot/linux",
+    "dart.flutterAdditionalArgs": [
+        "--dart-define-from-file=.env"
+    ]
+}

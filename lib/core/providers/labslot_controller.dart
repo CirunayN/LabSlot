@@ -31,11 +31,14 @@ class LabSlotState {
   final Set<String> selectedSoftwareFilters;
   final int minimumRamFilterGb;
   final bool onlyAvailableFilter;
+  final PcStatus? stationStatusTabFilter;
+  final String globalSearchQuery;
   final bool isSyncing;
   final bool hasCompletedInitialSync;
   final String? lastSyncError;
   final Map<String, DateTime> viewedChatThreadsAt;
   final Map<String, String> viewedBookingPassByUser;
+  final Map<String, bool> bookingRemindersByUser;
   final String? selectedInboxTicketId;
   final String? selectedStudentTicketId;
   final bool isPasswordRecoveryMode;
@@ -56,11 +59,14 @@ class LabSlotState {
     required this.selectedSoftwareFilters,
     this.minimumRamFilterGb = 0,
     this.onlyAvailableFilter = false,
+    this.stationStatusTabFilter,
+    this.globalSearchQuery = '',
     this.isSyncing = false,
     this.hasCompletedInitialSync = true,
     this.lastSyncError,
     this.viewedChatThreadsAt = const {},
     this.viewedBookingPassByUser = const {},
+    this.bookingRemindersByUser = const {},
     this.selectedInboxTicketId,
     this.selectedStudentTicketId,
     this.isPasswordRecoveryMode = false,
@@ -83,12 +89,16 @@ class LabSlotState {
     Set<String>? selectedSoftwareFilters,
     int? minimumRamFilterGb,
     bool? onlyAvailableFilter,
+    PcStatus? stationStatusTabFilter,
+    bool clearStationStatusTabFilter = false,
+    String? globalSearchQuery,
     bool? isSyncing,
     bool? hasCompletedInitialSync,
     String? lastSyncError,
     bool clearLastSyncError = false,
     Map<String, DateTime>? viewedChatThreadsAt,
     Map<String, String>? viewedBookingPassByUser,
+    Map<String, bool>? bookingRemindersByUser,
     String? selectedInboxTicketId,
     bool clearSelectedInboxTicket = false,
     String? selectedStudentTicketId,
@@ -114,6 +124,10 @@ class LabSlotState {
           selectedSoftwareFilters ?? this.selectedSoftwareFilters,
       minimumRamFilterGb: minimumRamFilterGb ?? this.minimumRamFilterGb,
       onlyAvailableFilter: onlyAvailableFilter ?? this.onlyAvailableFilter,
+      stationStatusTabFilter: clearStationStatusTabFilter
+          ? null
+          : (stationStatusTabFilter ?? this.stationStatusTabFilter),
+      globalSearchQuery: globalSearchQuery ?? this.globalSearchQuery,
       isSyncing: isSyncing ?? this.isSyncing,
       hasCompletedInitialSync:
           hasCompletedInitialSync ?? this.hasCompletedInitialSync,
@@ -123,6 +137,8 @@ class LabSlotState {
       viewedChatThreadsAt: viewedChatThreadsAt ?? this.viewedChatThreadsAt,
       viewedBookingPassByUser:
           viewedBookingPassByUser ?? this.viewedBookingPassByUser,
+      bookingRemindersByUser:
+          bookingRemindersByUser ?? this.bookingRemindersByUser,
       selectedInboxTicketId: clearSelectedInboxTicket
           ? null
           : (selectedInboxTicketId ?? this.selectedInboxTicketId),
@@ -156,8 +172,15 @@ class LabSlotState {
       ..sort((a, b) => a.stationNumber.compareTo(b.stationNumber));
     if (!applyFilters) return list;
 
+    final query = globalSearchQuery.trim().toLowerCase();
+    final room = rooms.where((r) => r.id == roomId).firstOrNull;
+
     return list.where((station) {
       if (onlyAvailableFilter && station.status != PcStatus.available) {
+        return false;
+      }
+      if (stationStatusTabFilter != null &&
+          station.status != stationStatusTabFilter) {
         return false;
       }
       if (minimumRamFilterGb > 0 && station.ramGb < minimumRamFilterGb) {
@@ -170,6 +193,22 @@ class LabSlotState {
           ),
         );
         if (!hasAll) return false;
+      }
+      if (query.isNotEmpty) {
+        final roomMatches = room != null &&
+            (room.code.toLowerCase().contains(query) ||
+                room.name.toLowerCase().contains(query) ||
+                room.buildingFloor.toLowerCase().contains(query));
+        final stationMatches =
+            station.stationNumber.toLowerCase().contains(query) ||
+            station.cpu.toLowerCase().contains(query) ||
+            station.gpu.toLowerCase().contains(query) ||
+            '${station.ramGb} gb'.contains(query) ||
+            '${station.ramGb}gb'.contains(query) ||
+            station.installedSoftware.any(
+              (s) => s.toLowerCase().contains(query),
+            );
+        if (!roomMatches && !stationMatches) return false;
       }
       return true;
     }).toList();
@@ -307,6 +346,74 @@ class LabSlotState {
     return viewedBookingPassByUser[viewer.id] == signature ? 0 : 1;
   }
 
+  bool get bookingRemindersEnabled {
+    final viewer = currentUser;
+    if (viewer == null) return true;
+    return bookingRemindersByUser[viewer.id] ?? true;
+  }
+
+  int get availableStationsNowCount => stations
+      .where((s) => s.status == PcStatus.available && !s.isDefective)
+      .length;
+
+  int get currentUserBookingsThisWeek {
+    final viewer = currentUser;
+    if (viewer == null) return 0;
+    final cutoff = DateTime.now().subtract(const Duration(days: 7));
+    return bookings
+        .where(
+          (b) =>
+              b.studentId == viewer.id &&
+              b.status != BookingStatus.cancelled &&
+              b.scheduledStart.isAfter(cutoff),
+        )
+        .length;
+  }
+
+  int get currentUserSemesterBookingsCount {
+    final viewer = currentUser;
+    if (viewer == null) return 0;
+    return bookings
+        .where(
+          (b) =>
+              b.studentId == viewer.id && b.status != BookingStatus.cancelled,
+        )
+        .length;
+  }
+
+  double get currentUserSemesterHours {
+    final viewer = currentUser;
+    if (viewer == null) return 0.0;
+    return bookings
+        .where(
+          (b) =>
+              b.studentId == viewer.id &&
+              (b.status == BookingStatus.completed ||
+                  b.status == BookingStatus.checkedIn),
+        )
+        .fold<double>(0.0, (sum, b) => sum + b.durationHours.toDouble());
+  }
+
+  int get notificationBadgeCount {
+    final viewer = currentUser;
+    if (viewer == null) return 0;
+    switch (viewer.role) {
+      case UserRole.student:
+        return unreadBookingPassCount +
+            unreadStudentChatCount +
+            (viewer.strikeCount > 0 ? 1 : 0);
+      case UserRole.custodian:
+        return pendingCheckInBookings.length +
+            unreadCustodianThreadsCount +
+            maintenanceTickets.where((t) => !t.isResolved).length;
+      case UserRole.admin:
+        return maintenanceTickets.where((t) => !t.isResolved).length +
+            users
+                .where((u) => u.role == UserRole.student && u.isSuspended)
+                .length;
+    }
+  }
+
   /// True while the initial post-authentication snapshot fetch from the remote
   /// repository is still in flight and no cached rooms exist yet.
   bool get isInitialLoading => !hasCompletedInitialSync && rooms.isEmpty;
@@ -396,6 +503,20 @@ class LabSlotController extends Notifier<LabSlotState> {
         },
       );
     }
+    final parsedReminders = await _localPrefs.loadBookingReminders();
+    if (parsedReminders.isNotEmpty) {
+      state = state.copyWith(
+        bookingRemindersByUser: {
+          ...parsedReminders,
+          ...state.bookingRemindersByUser,
+        },
+      );
+    }
+  }
+
+  Future<void> _persistBookingReminders(Map<String, bool> map) async {
+    if (!_repo.isLiveConnected) return;
+    await _localPrefs.saveBookingReminders(map);
   }
 
   Future<void> _persistViewedChatThreads(Map<String, DateTime> map) async {
@@ -1281,9 +1402,184 @@ class LabSlotController extends Notifier<LabSlotState> {
       clearLastSyncError: true,
       clearSelectedInboxTicket: true,
       clearSelectedStudentTicket: true,
+      clearStationStatusTabFilter: true,
+      globalSearchQuery: '',
       isPasswordRecoveryMode: false,
       clearPasswordRecoveryEmail: true,
     );
+  }
+
+  void toggleBookingReminders(bool enabled) {
+    final viewer = state.currentUser;
+    if (viewer == null) return;
+    final nextMap = {...state.bookingRemindersByUser, viewer.id: enabled};
+    state = state.copyWith(bookingRemindersByUser: nextMap);
+    unawaited(_persistBookingReminders(nextMap));
+  }
+
+  Future<ActionResult> updateCurrentUserProfile({
+    required String fullName,
+    String? studentIdNumber,
+    required String programOrDepartment,
+    String? yearLevel,
+  }) async {
+    final viewer = state.currentUser;
+    if (viewer == null) {
+      return const ActionResult.err('Authentication required.');
+    }
+
+    final cleanName = fullName.trim();
+    if (cleanName.isEmpty) {
+      return const ActionResult.err('Full name cannot be empty.');
+    }
+
+    final cleanId = studentIdNumber?.trim();
+    final hasId = cleanId != null && cleanId.isNotEmpty;
+    if (viewer.role == UserRole.student && hasId) {
+      if (!_sixDigitStudentIdRegex.hasMatch(cleanId)) {
+        return const ActionResult.err(
+          'Student ID must be exactly 6 numeric digits (e.g., 556466) or left blank.',
+        );
+      }
+      final duplicateLocal = state.users.any(
+        (u) => u.id != viewer.id && u.studentIdNumber == cleanId,
+      );
+      if (duplicateLocal) {
+        return ActionResult.err(
+          'Student ID "$cleanId" is already assigned to another account.',
+        );
+      }
+      if (_repo.isLiveConnected && cleanId != viewer.studentIdNumber) {
+        try {
+          final existingEmail = await _repo.resolveEmailByStudentId(cleanId);
+          if (existingEmail != null &&
+              existingEmail.toLowerCase() != viewer.email.toLowerCase()) {
+            return ActionResult.err(
+              'Student ID "$cleanId" is already assigned to another account.',
+            );
+          }
+        } catch (_) {}
+      }
+    }
+
+    final effectiveStudentId = (viewer.role == UserRole.student && hasId)
+        ? cleanId
+        : null;
+    final baseProg = programOrDepartment.trim().isEmpty
+        ? viewer.parsedProgram
+        : programOrDepartment.trim();
+    final cleanYear = yearLevel?.trim();
+    final combinedCourseDept =
+        (viewer.role == UserRole.student &&
+            cleanYear != null &&
+            cleanYear.isNotEmpty)
+        ? '$baseProg · $cleanYear'
+        : baseProg;
+
+    final updatedProfile = UserProfile(
+      id: viewer.id,
+      studentIdNumber: effectiveStudentId,
+      email: viewer.email,
+      fullName: cleanName,
+      role: viewer.role,
+      courseDepartment: combinedCourseDept,
+      strikeCount: viewer.strikeCount,
+      isSuspended: viewer.isSuspended,
+    );
+
+    if (_repo.isLiveConnected) {
+      try {
+        await _repo.updateUserProfileDetails(updatedProfile);
+      } catch (e) {
+        final msg = e is PostgrestException ? e.message : e.toString();
+        return ActionResult.err('Could not save profile changes: $msg');
+      }
+    }
+
+    final updatedUsers = state.users
+        .map((u) => u.id == updatedProfile.id ? updatedProfile : u)
+        .toList();
+    if (!updatedUsers.any((u) => u.id == updatedProfile.id)) {
+      updatedUsers.insert(0, updatedProfile);
+    }
+
+    final updatedBookings = state.bookings.map((b) {
+      if (b.studentId == updatedProfile.id) {
+        return Booking(
+          id: b.id,
+          studentId: b.studentId,
+          studentName: updatedProfile.fullName,
+          studentIdNumber: updatedProfile.displayIdOrRole,
+          roomId: b.roomId,
+          roomName: b.roomName,
+          stationId: b.stationId,
+          stationNumber: b.stationNumber,
+          courseworkTag: b.courseworkTag,
+          scheduledStart: b.scheduledStart,
+          scheduledEnd: b.scheduledEnd,
+          durationHours: b.durationHours,
+          gracePeriodDeadline: b.gracePeriodDeadline,
+          checkInTime: b.checkInTime,
+          checkOutTime: b.checkOutTime,
+          status: b.status,
+          qrAuthCode: b.qrAuthCode,
+        );
+      }
+      return b;
+    }).toList();
+
+    state = state.copyWith(
+      currentUser: updatedProfile,
+      users: updatedUsers,
+      bookings: updatedBookings,
+    );
+
+    _recordAuditLog(
+      action: 'PROFILE_UPDATED',
+      details:
+          'Updated profile details for ${updatedProfile.fullName} (${updatedProfile.courseDepartment})',
+      explicitActor: updatedProfile,
+    );
+
+    return const ActionResult.ok('Profile updated successfully.');
+  }
+
+  Future<ActionResult> changeCurrentUserPassword({
+    required String newPassword,
+    required String confirmPassword,
+  }) async {
+    final viewer = state.currentUser;
+    if (viewer == null) {
+      return const ActionResult.err('Authentication required.');
+    }
+    if (newPassword.length < 6) {
+      return const ActionResult.err(
+        'New password must be at least 6 characters long.',
+      );
+    }
+    if (confirmPassword.isEmpty) {
+      return const ActionResult.err('Please confirm your new password.');
+    }
+    if (newPassword != confirmPassword) {
+      return const ActionResult.err('Passwords do not match.');
+    }
+
+    if (_repo.isLiveConnected) {
+      try {
+        await _repo.updateCurrentUserPassword(newPassword);
+      } catch (e) {
+        return _mapCloudAuthError(e, fallbackPrefix: 'Password change failed');
+      }
+    } else {
+      _offlinePasswords[viewer.email.toLowerCase()] = newPassword;
+    }
+
+    _recordAuditLog(
+      action: 'PASSWORD_CHANGED',
+      details: 'Updated account password for ${viewer.email}',
+    );
+
+    return const ActionResult.ok('Account password updated successfully.');
   }
 
   // ===========================================================================
@@ -1291,6 +1587,41 @@ class LabSlotController extends Notifier<LabSlotState> {
   // ===========================================================================
   void selectRoom(String roomId) {
     state = state.copyWith(selectedRoomId: roomId);
+  }
+
+  void setGlobalSearchQuery(String query) {
+    state = state.copyWith(globalSearchQuery: query);
+    final trimmed = query.trim().toLowerCase();
+    if (trimmed.isEmpty) return;
+    // If query directly matches another room's code or name, auto-focus that room
+    final currentRoom = state.selectedRoom;
+    final currentMatches = currentRoom != null &&
+        (currentRoom.code.toLowerCase().contains(trimmed) ||
+            currentRoom.name.toLowerCase().contains(trimmed));
+    if (!currentMatches) {
+      final matchingRoom = state.rooms.where(
+        (r) =>
+            r.code.toLowerCase().contains(trimmed) ||
+            r.name.toLowerCase().contains(trimmed),
+      );
+      if (matchingRoom.isNotEmpty) {
+        state = state.copyWith(selectedRoomId: matchingRoom.first.id);
+      }
+    }
+  }
+
+  void setStationStatusTabFilter(PcStatus? status) {
+    if (status == null) {
+      state = state.copyWith(
+        clearStationStatusTabFilter: true,
+        onlyAvailableFilter: false,
+      );
+    } else {
+      state = state.copyWith(
+        stationStatusTabFilter: status,
+        onlyAvailableFilter: status == PcStatus.available,
+      );
+    }
   }
 
   void toggleSoftwareFilter(String tag) {
@@ -1308,7 +1639,11 @@ class LabSlotController extends Notifier<LabSlotState> {
   }
 
   void toggleOnlyAvailableFilter(bool value) {
-    state = state.copyWith(onlyAvailableFilter: value);
+    state = state.copyWith(
+      onlyAvailableFilter: value,
+      stationStatusTabFilter: value ? PcStatus.available : null,
+      clearStationStatusTabFilter: !value,
+    );
   }
 
   void clearAllFilters() {
@@ -1316,6 +1651,8 @@ class LabSlotController extends Notifier<LabSlotState> {
       selectedSoftwareFilters: const {},
       minimumRamFilterGb: 0,
       onlyAvailableFilter: false,
+      clearStationStatusTabFilter: true,
+      globalSearchQuery: '',
     );
   }
 

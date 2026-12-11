@@ -141,10 +141,89 @@ class UserProfile {
     this.isSuspended = false,
   });
 
+  static const List<String> supportedYearLevels = [
+    '1st Year',
+    '2nd Year',
+    '3rd Year',
+    '4th Year',
+    '5th Year',
+  ];
+
   String get displayIdOrRole =>
       (studentIdNumber != null && studentIdNumber!.trim().isNotEmpty)
           ? studentIdNumber!
           : role.label;
+
+  /// Two-letter uppercase avatar initials (e.g. "Nico Cirunay" -> "NC",
+  /// "Dr. Elena Villanueva" -> "EV").
+  String get initials {
+    final cleaned = fullName.trim();
+    if (cleaned.isEmpty) return 'LS';
+    final rawParts = cleaned
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    final filtered = rawParts
+        .where(
+          (w) => !const {
+            'dr.',
+            'dr',
+            'engr.',
+            'engr',
+            'prof.',
+            'prof',
+            'mr.',
+            'mr',
+            'ms.',
+            'ms',
+            'mrs.',
+            'mrs',
+          }.contains(w.toLowerCase()),
+        )
+        .toList();
+    final parts = filtered.isNotEmpty ? filtered : rawParts;
+    if (parts.length >= 2) {
+      return '${parts.first[0]}${parts[1][0]}'.toUpperCase();
+    }
+    final single = parts.first;
+    return single.length >= 2
+        ? single.substring(0, 2).toUpperCase()
+        : single.toUpperCase();
+  }
+
+  /// Extracts the program or department title without trailing year-level suffix.
+  String get parsedProgram {
+    final raw = courseDepartment.trim();
+    if (raw.isEmpty) {
+      return role == UserRole.student
+          ? 'BS Information Technology'
+          : 'Campus Laboratory Services';
+    }
+    for (final sep in [' · ', ' • ', ' - ']) {
+      final idx = raw.lastIndexOf(sep);
+      if (idx > 0) {
+        final tail = raw.substring(idx + sep.length).trim();
+        if (supportedYearLevels.any(
+          (yl) => yl.toLowerCase() == tail.toLowerCase(),
+        )) {
+          return raw.substring(0, idx).trim();
+        }
+      }
+    }
+    return raw;
+  }
+
+  /// Extracts the student year level from [courseDepartment], defaulting to
+  /// `3rd Year` when none is explicitly encoded.
+  String get parsedYearLevel {
+    final raw = courseDepartment.trim();
+    for (final yl in supportedYearLevels) {
+      if (raw.toLowerCase().endsWith(yl.toLowerCase())) {
+        return yl;
+      }
+    }
+    return '3rd Year';
+  }
 
   UserProfile copyWith({
     String? id,

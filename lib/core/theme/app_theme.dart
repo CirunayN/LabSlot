@@ -1,45 +1,53 @@
 import 'package:flutter/material.dart';
 
-/// DESIGN 2: "Clean Campus Bento"
-/// Airy, ultra-crisp light Bento UI inspired by modern Apple & Linear design
-/// systems: soft cool alabaster canvas, pure white soft-shadow Bento tiles,
-/// royal cobalt & mint accents, and clean pastel status pills.
+/// Electric Violet Campus Bento Design System
+/// Inspired by modern Linear & Apple Bento interfaces: airy cool alabaster
+/// canvas, pure white soft-shadow Bento cards, electric violet-indigo brand
+/// accents, lavender pill highlights, and crisp pastel status badges.
 class AppTheme {
-  static const String activeDesignName = 'Design 2: Clean Campus Bento';
+  static const String activeDesignName = 'Electric Violet Campus Bento';
 
-  // Brand & Accent Tokens
-  static const Color primaryBlue = Color(0xFF2563EB); // Royal Cobalt
-  static const Color primaryDeep = Color(0xFF1E40AF); // Deep Navy Blue
-  static const Color primaryIndigo = Color(0xFF6366F1); // Soft Indigo Admin
-  static const Color accentTeal = Color(0xFF0D9488); // Fresh Mint Teal
+  // Primary Electric Violet & Brand Tokens
+  static const Color primaryBlue = Color(0xFF5B4CF5); // Primary Electric Violet
+  static const Color primaryDeep = Color(0xFF3F2FE0); // Deep Royal Violet-Indigo
+  static const Color primaryIndigo = Color(0xFF4F46E5); // Indigo Portal Accent
+  static const Color accentTeal = Color(0xFF0D9488); // Custodian Teal Accent
+  static const Color violetSoft = Color(0xFFEFEEFF); // Soft Lavender Pill Surface
+  static const Color violetBorder = Color(0xFFD8D4FF); // Active Squircle Outline
 
-  // Semantic Status Tokens (Light Pastel Pills)
+  // Semantic Status Tokens (Pastel Pills)
   static const Color availableGreen = Color(0xFF059669);
-  static const Color availableBg = Color(0xFFECFDF5);
+  static const Color availableBg = Color(0xFFE8FBF3);
   static const Color reservedRed = Color(0xFFE11D48);
-  static const Color reservedBg = Color(0xFFFFF1F2);
+  static const Color reservedBg = Color(0xFFFFE4E6);
   static const Color warningAmber = Color(0xFFD97706);
-  static const Color warningBg = Color(0xFFFFFBEB);
+  static const Color warningBg = Color(0xFFFEF3C7);
   static const Color maintenanceSlate = Color(0xFF475569);
   static const Color maintenanceBg = Color(0xFFF1F5F9);
 
   // Light Surface Hierarchy
-  static const Color surfaceSlate = Color(0xFFF2F5FA); // Alabaster Canvas
-  static const Color cardDark = Color(0xFFFFFFFF); // Crisp Pure White Bento
-  static const Color cardElevated = Color(0xFFF6F8FC); // Soft Tinted Pill Surface
-  static const Color borderSubtle = Color(0xFFE5EAF2); // Whisper Divider
+  static const Color surfaceSlate = Color(0xFFF7F8FC); // Airy Cool Alabaster
+  static const Color cardDark = Color(0xFFFFFFFF); // Pure White Bento Card
+  static const Color cardElevated = Color(0xFFF4F5FA); // Soft Input / Chip Fill
+  static const Color borderSubtle = Color(0xFFE7EBF3); // Whisper Card Border
   static const Color textPrimary = Color(0xFF0F172A); // Deep Ink Slate
-  static const Color textSecondary = Color(0xFF64748B); // Cool Secondary
+  static const Color textSecondary = Color(0xFF64748B); // Cool Secondary Slate
   static const Color textMuted = Color(0xFF94A3B8);
 
   static const LinearGradient primaryGradient = LinearGradient(
-    colors: [Color(0xFF2563EB), Color(0xFF1D4ED8)],
+    colors: [Color(0xFF6E5FFF), Color(0xFF5B4CF5)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static const LinearGradient heroGradient = LinearGradient(
-    colors: [Color(0xFF1E3A8A), Color(0xFF2563EB)],
+    colors: [Color(0xFF6B5BFF), Color(0xFF5344F0), Color(0xFF3E2FD9)],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
+
+  static const LinearGradient profileHeroGradient = LinearGradient(
+    colors: [Color(0xFF312E81), Color(0xFF4F46E5), Color(0xFF635BFF)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
@@ -47,25 +55,25 @@ class AppTheme {
   static BoxDecoration bentoCard({
     Color? borderColor,
     Color? backgroundColor,
-    double radius = 20,
+    double radius = 22,
     bool elevated = true,
   }) {
     return BoxDecoration(
       color: backgroundColor ?? cardDark,
       borderRadius: BorderRadius.circular(radius),
       border: Border.all(
-        color: borderColor ?? borderSubtle.withValues(alpha: 0.7),
+        color: borderColor ?? borderSubtle.withValues(alpha: 0.78),
         width: borderColor != null ? 1.5 : 1,
       ),
       boxShadow: elevated
           ? [
               BoxShadow(
-                color: const Color(0xFF0F172A).withValues(alpha: 0.045),
-                blurRadius: 18,
-                offset: const Offset(0, 6),
+                color: const Color(0xFF1E1B4B).withValues(alpha: 0.042),
+                blurRadius: 22,
+                offset: const Offset(0, 8),
               ),
               BoxShadow(
-                color: const Color(0xFF0F172A).withValues(alpha: 0.02),
+                color: const Color(0xFF0F172A).withValues(alpha: 0.018),
                 blurRadius: 4,
                 offset: const Offset(0, 1),
               ),
@@ -102,7 +110,7 @@ class AppTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(22),
           side: const BorderSide(color: borderSubtle),
         ),
       ),
@@ -144,6 +152,20 @@ class AppTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
         ),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return Colors.white;
+          return textMuted;
+        }),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return primaryBlue;
+          return cardElevated;
+        }),
+        trackOutlineColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return Colors.transparent;
+          return borderSubtle;
+        }),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
@@ -233,7 +255,7 @@ class AppTheme {
       ),
       chipTheme: ChipThemeData(
         backgroundColor: cardElevated,
-        selectedColor: primaryBlue.withValues(alpha: 0.12),
+        selectedColor: violetSoft,
         checkmarkColor: primaryBlue,
         labelStyle: const TextStyle(
           color: textPrimary,
@@ -248,7 +270,7 @@ class AppTheme {
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
-        indicatorColor: primaryBlue.withValues(alpha: 0.12),
+        indicatorColor: violetSoft,
         iconTheme: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
             return const IconThemeData(color: primaryBlue, size: 22);
