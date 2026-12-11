@@ -24,11 +24,11 @@ Color ticketTopicBg(SupportTicketTopic topic) {
     case SupportTicketTopic.technicalIssue:
       return AppTheme.warningBg;
     case SupportTicketTopic.softwareAccess:
-      return const Color(0xFFEEF2FF);
+      return AppTheme.violetSoft;
     case SupportTicketTopic.bookingHelp:
       return const Color(0xFFF0FDFA);
     case SupportTicketTopic.generalQuestion:
-      return const Color(0xFFEFF6FF);
+      return AppTheme.violetSoft;
     case SupportTicketTopic.other:
       return AppTheme.maintenanceBg;
   }
@@ -72,7 +72,7 @@ class UserInitialAvatar extends StatelessWidget {
   });
 
   static const List<Color> _palette = [
-    Color(0xFF2563EB),
+    Color(0xFF5B4CF5),
     Color(0xFF0D9488),
     Color(0xFF4F46E5),
     Color(0xFF059669),
@@ -214,8 +214,8 @@ class SupportTicketListTile extends StatelessWidget {
           decoration: AppTheme.bentoCard(
             radius: 18,
             backgroundColor: isSelected
-                ? const Color(0xFFF0F6FF)
-                : (thread.isUnread ? const Color(0xFFFAFCFF) : Colors.white),
+                ? AppTheme.violetSoft
+                : (thread.isUnread ? const Color(0xFFFAF9FF) : Colors.white),
             borderColor: isSelected
                 ? AppTheme.primaryBlue
                 : (thread.isUnread
@@ -336,7 +336,7 @@ class SupportTicketListTile extends StatelessWidget {
                           decoration: BoxDecoration(
                             color: thread.isResolved
                                 ? AppTheme.availableBg
-                                : const Color(0xFFEFF6FF),
+                                : AppTheme.violetSoft,
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Text(

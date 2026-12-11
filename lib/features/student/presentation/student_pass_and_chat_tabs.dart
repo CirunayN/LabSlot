@@ -83,29 +83,46 @@ class _StudentBookingPassTabState extends ConsumerState<StudentBookingPassTab> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Digital Booking Pass',
+                'Bookings & QR Pass',
                 style: TextStyle(
-                  fontSize: 18,
+                  fontSize: 20,
                   fontWeight: FontWeight.w800,
+                  letterSpacing: -0.4,
                   color: AppTheme.textPrimary,
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 4),
+              const Text(
+                'Present your active QR pass at the counter within 10 minutes of reserving.',
+                style: TextStyle(
+                  fontSize: 12.8,
+                  color: AppTheme.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 16),
               if (activeBooking == null)
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(32),
                   decoration: AppTheme.bentoCard(radius: 24),
-                  child: const Center(
+                  child: Center(
                     child: Column(
                       children: [
-                        Icon(
-                          Icons.qr_code_scanner_rounded,
-                          size: 52,
-                          color: AppTheme.primaryBlue,
+                        Container(
+                          width: 58,
+                          height: 58,
+                          decoration: BoxDecoration(
+                            color: AppTheme.violetSoft,
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: const Icon(
+                            Icons.qr_code_2_rounded,
+                            size: 30,
+                            color: AppTheme.primaryBlue,
+                          ),
                         ),
-                        SizedBox(height: 14),
-                        Text(
+                        const SizedBox(height: 14),
+                        const Text(
                           'No Active Booking Pass',
                           style: TextStyle(
                             fontWeight: FontWeight.w800,
@@ -113,9 +130,9 @@ class _StudentBookingPassTabState extends ConsumerState<StudentBookingPassTab> {
                             color: AppTheme.textPrimary,
                           ),
                         ),
-                        SizedBox(height: 6),
-                        Text(
-                          'Select an available green PC station in Labs to generate a 1 to 2 hour Booking Pass.',
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Select an available workstation in Labs to generate a 1 to 2 hour QR Booking Pass.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: AppTheme.textSecondary,
@@ -164,7 +181,7 @@ class _StudentBookingPassTabState extends ConsumerState<StudentBookingPassTab> {
                                 Text(
                                   'Workstation ${activeBooking.stationNumber} • ${activeBooking.courseworkTag}',
                                   style: const TextStyle(
-                                    color: Color(0xFFBFDBFE),
+                                    color: Color(0xFFE2DFFF),
                                     fontWeight: FontWeight.w600,
                                     fontSize: 13,
                                   ),
@@ -444,13 +461,13 @@ class _StudentBookingPassTabState extends ConsumerState<StudentBookingPassTab> {
                       leading: Container(
                         padding: const EdgeInsets.all(9),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFEFF6FF),
+                          color: AppTheme.violetSoft,
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: const Icon(
-                          Icons.history_rounded,
+                          Icons.calendar_today_outlined,
                           color: AppTheme.primaryBlue,
-                          size: 20,
+                          size: 19,
                         ),
                       ),
                       title: Text(
@@ -919,7 +936,7 @@ class _StudentHelpDeskChatTabState
                             vertical: 2.5,
                           ),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFEFF6FF),
+                            color: AppTheme.violetSoft,
                             borderRadius: BorderRadius.circular(14),
                           ),
                           child: Text(
@@ -1364,7 +1381,7 @@ class _CreateSupportTicketSheetState
                       vertical: 10,
                     ),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFEFF6FF),
+                      color: AppTheme.violetSoft,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Row(
