@@ -1,15 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../features/admin/presentation/admin_inventory_and_roles_tabs.dart';
 import '../../features/admin/presentation/admin_reports_tab.dart';
 import '../../features/custodian/presentation/custodian_desk_tab.dart';
 import '../../features/custodian/presentation/custodian_operations_tabs.dart';
+import '../../features/profile/presentation/profile_tab.dart';
 import '../../features/student/presentation/student_labs_tab.dart';
 import '../../features/student/presentation/student_pass_and_chat_tabs.dart';
+import '../config/supabase_config.dart';
 import '../models/labslot_models.dart';
 import '../providers/labslot_controller.dart';
 import '../theme/app_theme.dart';
+import 'labslot_brand_mark.dart';
 
 class LabSlotShell extends ConsumerStatefulWidget {
   const LabSlotShell({super.key});
@@ -20,6 +24,401 @@ class LabSlotShell extends ConsumerStatefulWidget {
 
 class _LabSlotShellState extends ConsumerState<LabSlotShell> {
   int _selectedIndex = 0;
+
+  void _selectTab(int idx, UserProfile user, LabSlotState state) {
+    ScaffoldMessenger.of(context).clearSnackBars();
+    setState(() => _selectedIndex = idx);
+    final controller = ref.read(labSlotProvider.notifier);
+    if (user.role == UserRole.custodian &&
+        idx == 2 &&
+        state.selectedInboxTicketId != null) {
+      controller.markTicketViewed(state.selectedInboxTicketId!);
+    } else if (user.role == UserRole.student && idx == 1) {
+      controller.markStudentBookingPassViewed();
+    } else if (user.role == UserRole.student &&
+        idx == 2 &&
+        state.selectedStudentTicketId != null) {
+      controller.markTicketViewed(state.selectedStudentTicketId!);
+    }
+  }
+
+  Future<void> _openNotificationsSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => Consumer(
+        builder: (ctx, sheetRef, _) {
+          final st = sheetRef.watch(labSlotProvider);
+          final ctrl = sheetRef.read(labSlotProvider.notifier);
+          final viewer = st.currentUser;
+          if (viewer == null) return const SizedBox.shrink();
+
+          final notices = _buildNotificationItems(st, viewer, ctx);
+          final timeFmt = DateFormat('h:mm a');
+
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 22),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(ctx).height * 0.68,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Notifications & Live Sync',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppTheme.textPrimary,
+                                  letterSpacing: -0.3,
+                                ),
+                              ),
+                              SizedBox(height: 2),
+                              Text(
+                                'Real-time updates for your bookings and workspace.',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppTheme.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          key: const Key('sync-data-button'),
+                          tooltip: 'Refresh Live Data',
+                          onPressed: (!SupabaseConfig.isLiveConnected ||
+                                  st.isSyncing)
+                              ? null
+                              : () async {
+                                  final res = await ctrl.syncFromSupabase();
+                                  if (!mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(res.message),
+                                      backgroundColor: res.success
+                                          ? AppTheme.availableGreen
+                                          : AppTheme.reservedRed,
+                                    ),
+                                  );
+                                },
+                          icon: Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: AppTheme.violetSoft,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: st.isSyncing
+                                ? const SizedBox(
+                                    width: 17,
+                                    height: 17,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: AppTheme.primaryBlue,
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.sync_rounded,
+                                    size: 18,
+                                    color: AppTheme.primaryBlue,
+                                  ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    if (notices.isEmpty)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(24),
+                        decoration: BoxDecoration(
+                          color: AppTheme.cardElevated,
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: Column(
+                          children: [
+                            const Icon(
+                              Icons.notifications_none_rounded,
+                              size: 36,
+                              color: AppTheme.primaryBlue,
+                            ),
+                            const SizedBox(height: 10),
+                            const Text(
+                              'All caught up',
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w800,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Last checked at ${timeFmt.format(DateTime.now())}. New session reminders and ticket replies appear here.',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 12.2,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      Flexible(
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: notices.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 10),
+                          itemBuilder: (_, i) {
+                            final item = notices[i];
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(16),
+                              onTap: item.onTap,
+                              child: Container(
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: item.bgColor,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: item.accentColor.withValues(
+                                      alpha: 0.22,
+                                    ),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 38,
+                                      height: 38,
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Icon(
+                                        item.icon,
+                                        size: 19,
+                                        color: item.accentColor,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            item.title,
+                                            style: const TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: AppTheme.textPrimary,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            item.subtitle,
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              color: AppTheme.textSecondary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Icon(
+                                      Icons.chevron_right_rounded,
+                                      color: item.accentColor,
+                                      size: 20,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  List<_ShellNotificationItem> _buildNotificationItems(
+    LabSlotState st,
+    UserProfile viewer,
+    BuildContext sheetCtx,
+  ) {
+    final items = <_ShellNotificationItem>[];
+    final timeFmt = DateFormat('h:mm a');
+
+    if (viewer.role == UserRole.student) {
+      final active = st.activeBookingForCurrentUser;
+      if (active != null) {
+        final isReserved = active.status == BookingStatus.reserved;
+        items.add(
+          _ShellNotificationItem(
+            icon: isReserved
+                ? Icons.qr_code_2_rounded
+                : Icons.desktop_windows_rounded,
+            title: isReserved
+                ? 'Check-in pass ready · ${active.stationNumber}'
+                : 'Active session · ${active.stationNumber}',
+            subtitle: isReserved
+                ? 'Present QR pass ${active.qrAuthCode} before ${timeFmt.format(active.gracePeriodDeadline)}.'
+                : '${active.roomName} · Ends at ${timeFmt.format(active.scheduledEnd)}.',
+            accentColor: AppTheme.primaryBlue,
+            bgColor: AppTheme.violetSoft,
+            onTap: () {
+              Navigator.of(sheetCtx).pop();
+              _selectTab(1, viewer, st);
+            },
+          ),
+        );
+      }
+      if (st.unreadStudentChatCount > 0) {
+        items.add(
+          _ShellNotificationItem(
+            icon: Icons.mark_chat_unread_outlined,
+            title:
+                '${st.unreadStudentChatCount} unread support ${st.unreadStudentChatCount == 1 ? 'reply' : 'replies'}',
+            subtitle: 'A Laboratory Custodian replied to your support ticket.',
+            accentColor: AppTheme.availableGreen,
+            bgColor: AppTheme.availableBg,
+            onTap: () {
+              Navigator.of(sheetCtx).pop();
+              _selectTab(2, viewer, st);
+            },
+          ),
+        );
+      }
+      if (viewer.strikeCount > 0) {
+        items.add(
+          _ShellNotificationItem(
+            icon: Icons.warning_amber_rounded,
+            title: 'Fair-use standing: ${viewer.strikeCount}/3 strikes',
+            subtitle: viewer.isSuspended
+                ? 'Bookings are currently paused until reset by an Admin.'
+                : 'Check in within 10 minutes of reserving a workstation.',
+            accentColor: viewer.isSuspended
+                ? AppTheme.reservedRed
+                : AppTheme.warningAmber,
+            bgColor: viewer.isSuspended
+                ? AppTheme.reservedBg
+                : AppTheme.warningBg,
+            onTap: () {
+              Navigator.of(sheetCtx).pop();
+              _selectTab(3, viewer, st);
+            },
+          ),
+        );
+      }
+    } else if (viewer.role == UserRole.custodian) {
+      if (st.pendingCheckInBookings.isNotEmpty) {
+        items.add(
+          _ShellNotificationItem(
+            icon: Icons.qr_code_scanner_rounded,
+            title:
+                '${st.pendingCheckInBookings.length} pending student check-in(s)',
+            subtitle: 'Awaiting QR pass verification at the counter.',
+            accentColor: AppTheme.primaryBlue,
+            bgColor: AppTheme.violetSoft,
+            onTap: () {
+              Navigator.of(sheetCtx).pop();
+              _selectTab(0, viewer, st);
+            },
+          ),
+        );
+      }
+      final openMaint = st.maintenanceTickets
+          .where((t) => !t.isResolved)
+          .length;
+      if (openMaint > 0) {
+        items.add(
+          _ShellNotificationItem(
+            icon: Icons.build_circle_outlined,
+            title: '$openMaint workstation(s) under maintenance',
+            subtitle: 'Review quarantined PCs and log repair completion.',
+            accentColor: AppTheme.warningAmber,
+            bgColor: AppTheme.warningBg,
+            onTap: () {
+              Navigator.of(sheetCtx).pop();
+              _selectTab(1, viewer, st);
+            },
+          ),
+        );
+      }
+      if (st.unreadCustodianThreadsCount > 0) {
+        items.add(
+          _ShellNotificationItem(
+            icon: Icons.forum_outlined,
+            title:
+                '${st.unreadCustodianThreadsCount} unread student inquiry(s)',
+            subtitle: 'Open Help Inbox to assist students in the lab.',
+            accentColor: AppTheme.accentTeal,
+            bgColor: AppTheme.availableBg,
+            onTap: () {
+              Navigator.of(sheetCtx).pop();
+              _selectTab(2, viewer, st);
+            },
+          ),
+        );
+      }
+    } else {
+      final openMaint = st.maintenanceTickets
+          .where((t) => !t.isResolved)
+          .length;
+      if (openMaint > 0) {
+        items.add(
+          _ShellNotificationItem(
+            icon: Icons.dns_outlined,
+            title: '$openMaint flagged hardware ticket(s)',
+            subtitle: 'Inspect quarantined PCs under Lab Inventory.',
+            accentColor: AppTheme.warningAmber,
+            bgColor: AppTheme.warningBg,
+            onTap: () {
+              Navigator.of(sheetCtx).pop();
+              _selectTab(0, viewer, st);
+            },
+          ),
+        );
+      }
+      final suspendedUsers = st.users
+          .where((u) => u.role == UserRole.student && u.isSuspended)
+          .length;
+      if (suspendedUsers > 0) {
+        items.add(
+          _ShellNotificationItem(
+            icon: Icons.admin_panel_settings_outlined,
+            title: '$suspendedUsers student account(s) at 3/3 strikes',
+            subtitle: 'Review fair-use restrictions under Users.',
+            accentColor: AppTheme.reservedRed,
+            bgColor: AppTheme.reservedBg,
+            onTap: () {
+              Navigator.of(sheetCtx).pop();
+              _selectTab(1, viewer, st);
+            },
+          ),
+        );
+      }
+    }
+
+    return items;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -69,14 +468,14 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
 
     final navItems = _buildNavItemsForRole(user.role, state);
     final safeIndex = _selectedIndex >= navItems.length ? 0 : _selectedIndex;
-    final roleAccent = _roleColor(user.role);
     final isPhone = MediaQuery.sizeOf(context).width < 600;
+    final hasNotificationDot = state.notificationBadgeCount > 0;
 
     return Scaffold(
       backgroundColor: AppTheme.surfaceSlate,
       appBar: AppBar(
-        toolbarHeight: isPhone ? 58 : 64,
-        titleSpacing: isPhone ? 14 : 18,
+        toolbarHeight: isPhone ? 62 : 68,
+        titleSpacing: isPhone ? 16 : 22,
         backgroundColor: Colors.white,
         bottom: const PreferredSize(
           preferredSize: Size.fromHeight(1),
@@ -84,116 +483,130 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
         ),
         title: Row(
           children: [
-            Container(
-              width: isPhone ? 34 : 38,
-              height: isPhone ? 34 : 38,
-              decoration: BoxDecoration(
-                color: roleAccent,
-                borderRadius: BorderRadius.circular(11),
-                boxShadow: [
-                  BoxShadow(
-                    color: roleAccent.withValues(alpha: 0.22),
-                    blurRadius: 8,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
-              ),
-              child: Icon(
-                Icons.grid_view_rounded,
-                color: Colors.white,
-                size: isPhone ? 18 : 20,
-              ),
-            ),
+            LabSlotBrandMark(size: isPhone ? 36 : 39, showShadow: false),
             const SizedBox(width: 10),
             const Text(
               'LabSlot',
               style: TextStyle(
                 fontWeight: FontWeight.w800,
-                fontSize: 17.5,
-                letterSpacing: -0.4,
+                fontSize: 19,
+                letterSpacing: -0.5,
                 color: AppTheme.textPrimary,
               ),
             ),
-            const SizedBox(width: 8),
-            Flexible(
+            if (user.role != UserRole.student) ...[
+              const SizedBox(width: 8),
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8.5,
+                    vertical: 3.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.violetSoft,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    _shortRoleLabel(user.role),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.primaryBlue,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          // Notification Bell Squircle Button
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: InkWell(
+              key: const Key('notifications-bell-button'),
+              borderRadius: BorderRadius.circular(13),
+              onTap: _openNotificationsSheet,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(
-                  color: roleAccent.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(20),
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(color: AppTheme.borderSubtle),
+                ),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    if (state.isSyncing)
+                      const SizedBox(
+                        width: 17,
+                        height: 17,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppTheme.primaryBlue,
+                        ),
+                      )
+                    else
+                      const Icon(
+                        Icons.notifications_none_rounded,
+                        size: 20,
+                        color: AppTheme.textPrimary,
+                      ),
+                    if (hasNotificationDot && !state.isSyncing)
+                      Positioned(
+                        top: 9,
+                        right: 9,
+                        child: Container(
+                          width: 7.5,
+                          height: 7.5,
+                          decoration: BoxDecoration(
+                            color: AppTheme.reservedRed,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 1.3),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+
+          // Initials Avatar Squircle Button -> opens Profile tab
+          Padding(
+            padding: EdgeInsets.only(right: isPhone ? 16 : 22),
+            child: InkWell(
+              key: const Key('header-profile-avatar-button'),
+              borderRadius: BorderRadius.circular(13),
+              onTap: () => _selectTab(navItems.length - 1, user, state),
+              child: Container(
+                width: 40,
+                height: 40,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppTheme.violetSoft,
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(
+                    color: safeIndex == navItems.length - 1
+                        ? AppTheme.primaryBlue
+                        : AppTheme.violetBorder.withValues(alpha: 0.65),
+                  ),
                 ),
                 child: Text(
-                  _shortRoleLabel(user.role),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 10.5,
+                  user.initials,
+                  style: const TextStyle(
+                    fontSize: 12.8,
                     fontWeight: FontWeight.w800,
-                    color: roleAccent,
+                    color: AppTheme.primaryBlue,
+                    letterSpacing: -0.3,
                   ),
                 ),
               ),
             ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            key: const Key('sync-data-button'),
-            tooltip: 'Refresh Live Data',
-            onPressed: state.isSyncing
-                ? null
-                : () async {
-                    final res = await controller.syncFromSupabase();
-                    if (!context.mounted) return;
-                    if (!res.success) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(res.message),
-                          backgroundColor: AppTheme.reservedRed,
-                        ),
-                      );
-                    }
-                  },
-            icon: Container(
-              padding: const EdgeInsets.all(7.5),
-              decoration: BoxDecoration(
-                color: AppTheme.cardElevated,
-                borderRadius: BorderRadius.circular(11),
-              ),
-              child: state.isSyncing
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(
-                      Icons.sync_rounded,
-                      size: 18,
-                      color: AppTheme.textPrimary,
-                    ),
-            ),
           ),
-          IconButton(
-            key: const Key('sign-out-button'),
-            tooltip: 'Sign Out',
-            onPressed: () {
-              setState(() => _selectedIndex = 0);
-              controller.signOut();
-            },
-            icon: Container(
-              padding: const EdgeInsets.all(7.5),
-              decoration: BoxDecoration(
-                color: AppTheme.reservedBg,
-                borderRadius: BorderRadius.circular(11),
-              ),
-              child: const Icon(
-                Icons.logout_rounded,
-                size: 18,
-                color: AppTheme.reservedRed,
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
         ],
       ),
       body: state.isInitialLoading
@@ -207,8 +620,8 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
                     horizontal: 24,
                     vertical: 28,
                   ),
-                  decoration: AppTheme.bentoCard(radius: 22),
-                  child: Column(
+                  decoration: AppTheme.bentoCard(radius: 24),
+                  child: const Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       SizedBox(
@@ -216,11 +629,11 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
                         height: 30,
                         child: CircularProgressIndicator(
                           strokeWidth: 2.8,
-                          color: roleAccent,
+                          color: AppTheme.primaryBlue,
                         ),
                       ),
-                      const SizedBox(height: 16),
-                      const Text(
+                      SizedBox(height: 16),
+                      Text(
                         'Loading Laboratory Data...',
                         style: TextStyle(
                           fontSize: 15,
@@ -228,8 +641,8 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
                           color: AppTheme.textPrimary,
                         ),
                       ),
-                      const SizedBox(height: 6),
-                      const Text(
+                      SizedBox(height: 6),
+                      Text(
                         'Synchronizing rooms, workstations, and active sessions.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
@@ -242,60 +655,14 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
                 ),
               ),
             )
-          : IndexedStack(
-              index: safeIndex,
-              children: navItems.map((item) => item.page).toList(),
+          : KeyedSubtree(
+              key: ValueKey('tab-$safeIndex-${user.role.dbValue}'),
+              child: navItems[safeIndex].page,
             ),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          border: const Border(top: BorderSide(color: AppTheme.borderSubtle)),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF0F172A).withValues(alpha: 0.05),
-              blurRadius: 16,
-              offset: const Offset(0, -4),
-            ),
-          ],
-        ),
-        child: NavigationBar(
-          height: isPhone ? 64 : 68,
-          selectedIndex: safeIndex,
-          onDestinationSelected: (idx) {
-            ScaffoldMessenger.of(context).clearSnackBars();
-            setState(() => _selectedIndex = idx);
-            if (user.role == UserRole.custodian &&
-                idx == 2 &&
-                state.selectedInboxTicketId != null) {
-              controller.markTicketViewed(state.selectedInboxTicketId!);
-            } else if (user.role == UserRole.student && idx == 1) {
-              controller.markStudentBookingPassViewed();
-            } else if (user.role == UserRole.student &&
-                idx == 2 &&
-                state.selectedStudentTicketId != null) {
-              controller.markTicketViewed(state.selectedStudentTicketId!);
-            }
-          },
-          destinations: navItems
-              .map(
-                (item) => NavigationDestination(
-                  icon: Badge(
-                    isLabelVisible: item.badgeCount > 0,
-                    backgroundColor: AppTheme.reservedRed,
-                    label: Text('${item.badgeCount}'),
-                    child: Icon(item.icon),
-                  ),
-                  selectedIcon: Badge(
-                    isLabelVisible: item.badgeCount > 0,
-                    backgroundColor: AppTheme.reservedRed,
-                    label: Text('${item.badgeCount}'),
-                    child: Icon(item.selectedIcon, color: roleAccent),
-                  ),
-                  label: item.label,
-                ),
-              )
-              .toList(),
-        ),
+      bottomNavigationBar: _SquircleBottomNavBar(
+        items: navItems,
+        selectedIndex: safeIndex,
+        onSelected: (idx) => _selectTab(idx, user, state),
       ),
     );
   }
@@ -322,23 +689,31 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
             page: StudentLabsTab(
               onBookedNavigateToPass: () {
                 setState(() => _selectedIndex = 1);
-                ref.read(labSlotProvider.notifier).markStudentBookingPassViewed();
+                ref
+                    .read(labSlotProvider.notifier)
+                    .markStudentBookingPassViewed();
               },
             ),
           ),
           _RoleNavItem(
-            label: 'Booking Pass',
-            icon: Icons.qr_code_2_outlined,
-            selectedIcon: Icons.qr_code_2_rounded,
+            label: 'Bookings',
+            icon: Icons.calendar_today_outlined,
+            selectedIcon: Icons.calendar_today_rounded,
             badgeCount: state.unreadBookingPassCount,
             page: const StudentBookingPassTab(),
           ),
           _RoleNavItem(
-            label: 'Help Chat',
-            icon: Icons.support_agent_outlined,
-            selectedIcon: Icons.support_agent_rounded,
+            label: 'Support',
+            icon: Icons.chat_bubble_outline_rounded,
+            selectedIcon: Icons.chat_bubble_outline_rounded,
             badgeCount: state.unreadStudentChatCount,
             page: const StudentHelpDeskChatTab(),
+          ),
+          const _RoleNavItem(
+            label: 'Profile',
+            icon: Icons.person_outline_rounded,
+            selectedIcon: Icons.person_outline_rounded,
+            page: ProfileTab(),
           ),
         ];
 
@@ -370,6 +745,12 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
             badgeCount: state.unreadCustodianThreadsCount,
             page: const CustodianHelpDeskInboxTab(),
           ),
+          const _RoleNavItem(
+            label: 'Profile',
+            icon: Icons.person_outline_rounded,
+            selectedIcon: Icons.person_outline_rounded,
+            page: ProfileTab(),
+          ),
         ];
 
       case UserRole.admin:
@@ -400,19 +781,132 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
             selectedIcon: Icons.analytics_rounded,
             page: AdminAccreditationReportsTab(),
           ),
+          const _RoleNavItem(
+            label: 'Profile',
+            icon: Icons.person_outline_rounded,
+            selectedIcon: Icons.person_outline_rounded,
+            page: ProfileTab(),
+          ),
         ];
     }
   }
+}
 
-  Color _roleColor(UserRole role) {
-    switch (role) {
-      case UserRole.student:
-        return AppTheme.primaryBlue;
-      case UserRole.custodian:
-        return AppTheme.accentTeal;
-      case UserRole.admin:
-        return AppTheme.primaryIndigo;
-    }
+class _SquircleBottomNavBar extends StatelessWidget {
+  final List<_RoleNavItem> items;
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+
+  const _SquircleBottomNavBar({
+    required this.items,
+    required this.selectedIndex,
+    required this.onSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isPhone = MediaQuery.sizeOf(context).width < 600;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: const Border(top: BorderSide(color: AppTheme.borderSubtle)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF1E1B4B).withValues(alpha: 0.045),
+            blurRadius: 18,
+            offset: const Offset(0, -4),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: isPhone ? 10 : 24,
+            vertical: 7,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              for (int i = 0; i < items.length; i++)
+                Expanded(
+                  child: Center(
+                    child: _SquircleNavTile(
+                      item: items[i],
+                      isSelected: i == selectedIndex,
+                      onTap: () => onSelected(i),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SquircleNavTile extends StatelessWidget {
+  final _RoleNavItem item;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _SquircleNavTile({
+    required this.item,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = isSelected ? AppTheme.primaryBlue : AppTheme.textSecondary;
+
+    return InkWell(
+      key: Key('nav-tab-${item.label.toLowerCase().replaceAll(' ', '-')}'),
+      borderRadius: BorderRadius.circular(18),
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOutCubic,
+        constraints: const BoxConstraints(minWidth: 68),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(
+          color: isSelected ? AppTheme.violetSoft : Colors.transparent,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: isSelected ? AppTheme.violetBorder : Colors.transparent,
+            width: 1.5,
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Badge(
+              isLabelVisible: item.badgeCount > 0,
+              backgroundColor: AppTheme.reservedRed,
+              label: Text('${item.badgeCount}'),
+              child: Icon(
+                isSelected ? item.selectedIcon : item.icon,
+                size: 21,
+                color: fg,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              item.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.2,
+                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                color: fg,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -429,5 +923,23 @@ class _RoleNavItem {
     required this.selectedIcon,
     required this.page,
     this.badgeCount = 0,
+  });
+}
+
+class _ShellNotificationItem {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Color accentColor;
+  final Color bgColor;
+  final VoidCallback onTap;
+
+  const _ShellNotificationItem({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.accentColor,
+    required this.bgColor,
+    required this.onTap,
   });
 }
