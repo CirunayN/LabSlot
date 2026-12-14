@@ -356,6 +356,18 @@ class LabSlotState {
       .where((s) => s.status == PcStatus.available && !s.isDefective)
       .length;
 
+  int get checkedInSessionsCount => bookings
+      .where(
+        (b) =>
+            b.status == BookingStatus.checkedIn ||
+            b.status == BookingStatus.completed,
+      )
+      .length;
+
+  int get operationalStationsCount => stations
+      .where((s) => !s.isDefective && s.status != PcStatus.maintenance)
+      .length;
+
   int get currentUserBookingsThisWeek {
     final viewer = currentUser;
     if (viewer == null) return 0;
@@ -1422,6 +1434,7 @@ class LabSlotController extends Notifier<LabSlotState> {
     String? studentIdNumber,
     required String programOrDepartment,
     String? yearLevel,
+    String? staffId,
   }) async {
     final viewer = state.currentUser;
     if (viewer == null) {
@@ -1466,15 +1479,32 @@ class LabSlotController extends Notifier<LabSlotState> {
         ? cleanId
         : null;
     final baseProg = programOrDepartment.trim().isEmpty
-        ? viewer.parsedProgram
+        ? (viewer.role == UserRole.student
+              ? viewer.parsedProgram
+              : viewer.parsedDepartment)
         : programOrDepartment.trim();
     final cleanYear = yearLevel?.trim();
-    final combinedCourseDept =
-        (viewer.role == UserRole.student &&
-            cleanYear != null &&
-            cleanYear.isNotEmpty)
-        ? '$baseProg · $cleanYear'
-        : baseProg;
+    final cleanStaffId = staffId?.trim().toUpperCase();
+    if (viewer.role != UserRole.student &&
+        cleanStaffId != null &&
+        cleanStaffId.isNotEmpty &&
+        !RegExp(r'^[A-Z]{2,4}-?\d{2,6}$').hasMatch(cleanStaffId)) {
+      return const ActionResult.err(
+        'Staff ID should follow campus format (e.g., LC-2048).',
+      );
+    }
+    final String combinedCourseDept;
+    if (viewer.role == UserRole.student &&
+        cleanYear != null &&
+        cleanYear.isNotEmpty) {
+      combinedCourseDept = '$baseProg · $cleanYear';
+    } else if (viewer.role != UserRole.student &&
+        cleanStaffId != null &&
+        cleanStaffId.isNotEmpty) {
+      combinedCourseDept = '$baseProg · $cleanStaffId';
+    } else {
+      combinedCourseDept = baseProg;
+    }
 
     final updatedProfile = UserProfile(
       id: viewer.id,

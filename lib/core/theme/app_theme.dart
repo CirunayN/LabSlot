@@ -12,6 +12,10 @@ class AppTheme {
   static const Color primaryDeep = Color(0xFF3F2FE0); // Deep Royal Violet-Indigo
   static const Color primaryIndigo = Color(0xFF4F46E5); // Indigo Portal Accent
   static const Color accentTeal = Color(0xFF0D9488); // Custodian Teal Accent
+  static const Color custodianTeal = Color(0xFF059669); // Emerald Custodian Primary
+  static const Color custodianTealDark = Color(0xFF047857);
+  static const Color custodianSoft = Color(0xFFE8F8F3); // Soft Mint Surface
+  static const Color custodianBorder = Color(0xFF9FE5CC);
   static const Color violetSoft = Color(0xFFEFEEFF); // Soft Lavender Pill Surface
   static const Color violetBorder = Color(0xFFD8D4FF); // Active Squircle Outline
 
@@ -48,6 +52,12 @@ class AppTheme {
 
   static const LinearGradient profileHeroGradient = LinearGradient(
     colors: [Color(0xFF312E81), Color(0xFF4F46E5), Color(0xFF635BFF)],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
+
+  static const LinearGradient custodianHeroGradient = LinearGradient(
+    colors: [Color(0xFF065F46), Color(0xFF0D9488), Color(0xFF10B981)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );

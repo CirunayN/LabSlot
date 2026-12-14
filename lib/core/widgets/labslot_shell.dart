@@ -499,21 +499,25 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
               Flexible(
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 8.5,
-                    vertical: 3.5,
+                    horizontal: 9.5,
+                    vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: AppTheme.violetSoft,
+                    color: user.role == UserRole.custodian
+                        ? AppTheme.custodianSoft
+                        : AppTheme.violetSoft,
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
                     _shortRoleLabel(user.role),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 10.5,
+                    style: TextStyle(
+                      fontSize: 11,
                       fontWeight: FontWeight.w800,
-                      color: AppTheme.primaryBlue,
+                      color: user.role == UserRole.custodian
+                          ? AppTheme.custodianTeal
+                          : AppTheme.primaryBlue,
                     ),
                   ),
                 ),
@@ -662,6 +666,7 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
       bottomNavigationBar: _SquircleBottomNavBar(
         items: navItems,
         selectedIndex: safeIndex,
+        isCustodian: user.role == UserRole.custodian,
         onSelected: (idx) => _selectTab(idx, user, state),
       ),
     );
@@ -725,23 +730,23 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
 
         return [
           _RoleNavItem(
-            label: 'Check-In',
-            icon: Icons.qr_code_scanner_outlined,
-            selectedIcon: Icons.qr_code_scanner_rounded,
+            label: 'Check-in',
+            icon: Icons.grid_view_outlined,
+            selectedIcon: Icons.grid_view_rounded,
             badgeCount: pendingQueueCount,
             page: const CustodianDeskTab(),
           ),
           _RoleNavItem(
             label: 'Maintenance',
-            icon: Icons.build_circle_outlined,
-            selectedIcon: Icons.build_circle_rounded,
+            icon: Icons.settings_outlined,
+            selectedIcon: Icons.settings_outlined,
             badgeCount: openTicketsCount,
             page: const CustodianRoomsAndMaintenanceTab(),
           ),
           _RoleNavItem(
-            label: 'Help Inbox',
-            icon: Icons.forum_outlined,
-            selectedIcon: Icons.forum_rounded,
+            label: 'Inbox',
+            icon: Icons.chat_bubble_outline_rounded,
+            selectedIcon: Icons.chat_bubble_outline_rounded,
             badgeCount: state.unreadCustodianThreadsCount,
             page: const CustodianHelpDeskInboxTab(),
           ),
@@ -762,29 +767,29 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
             .length;
         return [
           _RoleNavItem(
-            label: 'Lab Inventory',
-            icon: Icons.dns_outlined,
-            selectedIcon: Icons.dns_rounded,
+            label: 'Inventory',
+            icon: Icons.grid_view_outlined,
+            selectedIcon: Icons.grid_view_rounded,
             badgeCount: openTicketsCount,
             page: const AdminInventoryTab(),
           ),
           _RoleNavItem(
             label: 'Users',
-            icon: Icons.admin_panel_settings_outlined,
-            selectedIcon: Icons.admin_panel_settings_rounded,
+            icon: Icons.person_outline_rounded,
+            selectedIcon: Icons.person_outline_rounded,
             badgeCount: flaggedStudents,
             page: const AdminRolesAndStrikesTab(),
           ),
           const _RoleNavItem(
             label: 'Reports',
-            icon: Icons.analytics_outlined,
-            selectedIcon: Icons.analytics_rounded,
+            icon: Icons.calendar_today_outlined,
+            selectedIcon: Icons.calendar_today_rounded,
             page: AdminAccreditationReportsTab(),
           ),
           const _RoleNavItem(
             label: 'Profile',
-            icon: Icons.person_outline_rounded,
-            selectedIcon: Icons.person_outline_rounded,
+            icon: Icons.settings_outlined,
+            selectedIcon: Icons.settings_outlined,
             page: ProfileTab(),
           ),
         ];
@@ -795,11 +800,13 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
 class _SquircleBottomNavBar extends StatelessWidget {
   final List<_RoleNavItem> items;
   final int selectedIndex;
+  final bool isCustodian;
   final ValueChanged<int> onSelected;
 
   const _SquircleBottomNavBar({
     required this.items,
     required this.selectedIndex,
+    this.isCustodian = false,
     required this.onSelected,
   });
 
@@ -839,6 +846,7 @@ class _SquircleBottomNavBar extends StatelessWidget {
                         item: items[i],
                         isSelected: i == selectedIndex,
                         isPhone: isPhone,
+                        isCustodian: isCustodian,
                         onTap: () => onSelected(i),
                       ),
                     ),
@@ -856,18 +864,26 @@ class _SquircleNavTile extends StatelessWidget {
   final _RoleNavItem item;
   final bool isSelected;
   final bool isPhone;
+  final bool isCustodian;
   final VoidCallback onTap;
 
   const _SquircleNavTile({
     required this.item,
     required this.isSelected,
     required this.isPhone,
+    this.isCustodian = false,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final fg = isSelected ? AppTheme.primaryBlue : AppTheme.textSecondary;
+    final activeColor = isCustodian
+        ? AppTheme.custodianTeal
+        : AppTheme.primaryBlue;
+    final activeBg = isCustodian
+        ? AppTheme.custodianSoft
+        : AppTheme.violetSoft;
+    final fg = isSelected ? activeColor : AppTheme.textSecondary;
 
     return InkWell(
       key: Key('nav-tab-${item.label.toLowerCase().replaceAll(' ', '-')}'),
@@ -882,7 +898,7 @@ class _SquircleNavTile extends StatelessWidget {
           vertical: 5,
         ),
         decoration: BoxDecoration(
-          color: isSelected ? AppTheme.violetSoft : Colors.transparent,
+          color: isSelected ? activeBg : Colors.transparent,
           borderRadius: BorderRadius.circular(17),
           border: Border.all(
             color: isSelected ? AppTheme.violetBorder : Colors.transparent,

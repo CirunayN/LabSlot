@@ -149,6 +149,15 @@ class UserProfile {
     '5th Year',
   ];
 
+  static const List<String> supportedStaffDepartments = [
+    'DPT Laboratories',
+    'Campus IT Services',
+    'Campus Laboratory Services',
+    'College of Computing Education',
+    'ITS Technical Support',
+    'ITS Administration',
+  ];
+
   String get displayIdOrRole =>
       (studentIdNumber != null && studentIdNumber!.trim().isNotEmpty)
           ? studentIdNumber!
@@ -223,6 +232,51 @@ class UserProfile {
       }
     }
     return '3rd Year';
+  }
+
+  /// Extracts the staff department without trailing ` · StaffID` suffix.
+  String get parsedDepartment {
+    final raw = courseDepartment.trim();
+    if (raw.isEmpty) {
+      return role == UserRole.custodian
+          ? 'DPT Laboratories'
+          : 'Campus IT Services';
+    }
+    for (final sep in [' · ', ' • ']) {
+      final idx = raw.lastIndexOf(sep);
+      if (idx > 0) {
+        final tail = raw.substring(idx + sep.length).trim();
+        if (!supportedYearLevels.any(
+              (yl) => yl.toLowerCase() == tail.toLowerCase(),
+            ) &&
+            RegExp(r'^[A-Za-z]{2,4}-?\d{2,6}$').hasMatch(tail)) {
+          return raw.substring(0, idx).trim();
+        }
+      }
+    }
+    return raw;
+  }
+
+  /// Extracts or derives a clean Staff ID badge (e.g., `LC-2048`) for
+  /// Custodian and Admin accounts without touching `student_id_number`.
+  String get parsedStaffId {
+    final raw = courseDepartment.trim();
+    for (final sep in [' · ', ' • ']) {
+      final idx = raw.lastIndexOf(sep);
+      if (idx > 0) {
+        final tail = raw.substring(idx + sep.length).trim();
+        if (RegExp(r'^[A-Za-z]{2,4}-?\d{2,6}$').hasMatch(tail)) {
+          return tail.toUpperCase();
+        }
+      }
+    }
+    final prefix = role == UserRole.custodian ? 'LC' : 'ADM';
+    if (id.toLowerCase().startsWith('ef7a')) return 'LC-2048';
+    if (id.toLowerCase().startsWith('62de') || role == UserRole.admin) {
+      return 'ADM-001';
+    }
+    final numeric = (1000 + (id.hashCode.abs() % 8999)).toString();
+    return '$prefix-$numeric';
   }
 
   UserProfile copyWith({
