@@ -821,25 +821,30 @@ class _SquircleBottomNavBar extends StatelessWidget {
       ),
       child: SafeArea(
         top: false,
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: isPhone ? 10 : 24,
-            vertical: 7,
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              for (int i = 0; i < items.length; i++)
-                Expanded(
-                  child: Center(
-                    child: _SquircleNavTile(
-                      item: items[i],
-                      isSelected: i == selectedIndex,
-                      onTap: () => onSelected(i),
+        child: SizedBox(
+          height: isPhone ? 66 : 70,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: isPhone ? 6 : 24,
+              vertical: 6,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                for (int i = 0; i < items.length; i++)
+                  Expanded(
+                    child: Align(
+                      heightFactor: 1.0,
+                      child: _SquircleNavTile(
+                        item: items[i],
+                        isSelected: i == selectedIndex,
+                        isPhone: isPhone,
+                        onTap: () => onSelected(i),
+                      ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -850,11 +855,13 @@ class _SquircleBottomNavBar extends StatelessWidget {
 class _SquircleNavTile extends StatelessWidget {
   final _RoleNavItem item;
   final bool isSelected;
+  final bool isPhone;
   final VoidCallback onTap;
 
   const _SquircleNavTile({
     required this.item,
     required this.isSelected,
+    required this.isPhone,
     required this.onTap,
   });
 
@@ -864,23 +871,27 @@ class _SquircleNavTile extends StatelessWidget {
 
     return InkWell(
       key: Key('nav-tab-${item.label.toLowerCase().replaceAll(' ', '-')}'),
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(17),
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 160),
         curve: Curves.easeOutCubic,
-        constraints: const BoxConstraints(minWidth: 68),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        constraints: BoxConstraints(minWidth: isPhone ? 56 : 70),
+        padding: EdgeInsets.symmetric(
+          horizontal: isPhone ? 8 : 14,
+          vertical: 5,
+        ),
         decoration: BoxDecoration(
           color: isSelected ? AppTheme.violetSoft : Colors.transparent,
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(17),
           border: Border.all(
             color: isSelected ? AppTheme.violetBorder : Colors.transparent,
-            width: 1.5,
+            width: 1.4,
           ),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Badge(
               isLabelVisible: item.badgeCount > 0,
@@ -888,17 +899,17 @@ class _SquircleNavTile extends StatelessWidget {
               label: Text('${item.badgeCount}'),
               child: Icon(
                 isSelected ? item.selectedIcon : item.icon,
-                size: 21,
+                size: 20,
                 color: fg,
               ),
             ),
-            const SizedBox(height: 3),
+            const SizedBox(height: 2),
             Text(
               item.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 11.2,
+                fontSize: isPhone ? 10.6 : 11.2,
                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                 color: fg,
               ),

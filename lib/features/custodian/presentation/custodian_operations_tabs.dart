@@ -30,15 +30,53 @@ class CustodianRoomsAndMaintenanceTab extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Laboratory Room Availability',
-            style: TextStyle(
-              fontSize: 16.5,
-              fontWeight: FontWeight.w800,
-              color: AppTheme.textPrimary,
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 16),
+            padding: EdgeInsets.all(isPhone ? 18 : 22),
+            decoration: AppTheme.bentoCard(radius: 22),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: AppTheme.violetSoft,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Icon(
+                    Icons.build_circle_outlined,
+                    color: AppTheme.primaryBlue,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Laboratory Room Availability',
+                        style: TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '${state.rooms.length} Rooms · ${operationalStations.length} Operational PCs · ${openTickets.length} In Repair',
+                        style: const TextStyle(
+                          fontSize: 12.3,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 4),
           const Text(
             'Switch room state between Open Lab, Class in Session, and Closed. Pending walk-in bookings are automatically cancelled without penalty if a room closes.',
             style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),

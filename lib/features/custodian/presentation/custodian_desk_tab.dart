@@ -183,10 +183,80 @@ class _CustodianDeskTabState extends ConsumerState<CustodianDeskTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Custodian Operations Hero Banner
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 14),
+            padding: EdgeInsets.all(isPhone ? 18 : 22),
+            decoration: BoxDecoration(
+              gradient: AppTheme.heroGradient,
+              borderRadius: BorderRadius.circular(22),
+              boxShadow: [
+                BoxShadow(
+                  color: AppTheme.primaryBlue.withValues(alpha: 0.22),
+                  blurRadius: 18,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Icon(
+                    Icons.qr_code_scanner_rounded,
+                    color: Colors.white,
+                    size: 24,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'CUSTODIAN FRONT DESK',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.8,
+                          color: Colors.white.withValues(alpha: 0.84),
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      const Text(
+                        'Counter Check-In & Sessions',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '${state.pendingCheckInBookings.length} pending check-in · ${state.activeCheckedInBookings.length} seated now',
+                        style: TextStyle(
+                          fontSize: 12.2,
+                          color: Colors.white.withValues(alpha: 0.86),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
           // Counter Search + Camera QR Scanner Card
           Container(
             padding: const EdgeInsets.all(12),
-            decoration: AppTheme.bentoCard(radius: 18),
+            decoration: AppTheme.bentoCard(radius: 20),
             child: Row(
               children: [
                 Expanded(

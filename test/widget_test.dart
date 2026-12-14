@@ -561,15 +561,28 @@ void main() {
           .updateUserRole(elenaId, UserRole.admin);
       await tester.pumpAndSettle();
 
-      // Inside Admin LabSlotShell (no top-left name, no quick account switcher, sync button shown)
+      // Inside Admin LabSlotShell: Violet Bento header with bell + avatar squircle & 4 bottom tabs
       expect(find.text('LabSlot'), findsOneWidget);
       expect(find.text('Admin'), findsOneWidget);
       expect(find.text('Dr. Elena'), findsNothing);
       expect(find.byKey(const Key('actor-switcher-menu')), findsNothing);
-      expect(find.byKey(const Key('sync-data-button')), findsOneWidget);
+      expect(find.byKey(const Key('notifications-bell-button')), findsOneWidget);
+      expect(
+        find.byKey(const Key('header-profile-avatar-button')),
+        findsOneWidget,
+      );
       expect(find.text('Lab Inventory'), findsOneWidget);
       expect(find.text('Users'), findsOneWidget);
       expect(find.text('Reports'), findsOneWidget);
+      expect(find.text('Profile'), findsOneWidget);
+
+      // Open Notifications & Live Sync sheet from top bell button
+      await tester.tap(find.byKey(const Key('notifications-bell-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('sync-data-button')), findsOneWidget);
+      Navigator.of(tester.element(find.byKey(const Key('sync-data-button'))))
+          .pop();
+      await tester.pumpAndSettle();
 
       // Create COMLAB-1 as Admin
       await tester.enterText(
@@ -636,7 +649,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('report-validation-banner')), findsOneWidget);
 
-      // Sign out and register Student with 6-digit ID
+      // Open Profile tab -> Sign out and register Student with 6-digit ID
+      await tester.tap(find.byKey(const Key('nav-tab-profile')));
+      await tester.pumpAndSettle();
+      ScaffoldMessenger.of(
+        tester.element(find.byKey(const Key('sign-out-button'))),
+      ).clearSnackBars();
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('sign-out-button')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('sign-out-button')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Create Account'));
@@ -669,21 +690,30 @@ void main() {
       await tester.tap(find.byKey(const Key('sign-in-button')));
       await tester.pumpAndSettle();
 
-      // Inside Student view: no top-left user name/email, no top stat cards, minimal filter strip
+      // Inside redesigned Student Labs workspace: global search, hero greeting, Bento KPIs & 4 squircle tabs
       expect(find.text('Marco Santos'), findsNothing);
       expect(find.text('marco@campus.edu.ph'), findsNothing);
-      expect(find.text('Open Labs'), findsNothing);
-      expect(find.text('Available PCs'), findsNothing);
-      expect(find.text('Fair-Use Strikes'), findsNothing);
-      expect(find.text('Toolchain & Hardware Filters'), findsNothing);
+      expect(find.text('MS'), findsOneWidget);
+      expect(find.text('Find your perfect workspace.'), findsOneWidget);
+      expect(
+        find.byKey(const Key('student-global-search-field')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('view-floor-map-button')), findsOneWidget);
       expect(find.text('Labs'), findsOneWidget);
-      expect(find.text('Booking Pass'), findsOneWidget);
-      expect(find.text('Help Chat'), findsOneWidget);
+      expect(find.text('Bookings'), findsOneWidget);
+      expect(find.text('Support'), findsOneWidget);
+      expect(find.text('Profile'), findsOneWidget);
 
-      // Book PC-01 (verify grace reminder banner in slot sheet) and verify countdown
-      final pc1Card = find.text('PC-01');
-      await tester.ensureVisible(pc1Card);
-      await tester.tap(pc1Card);
+      // Open interactive Classroom Floor Seat Map and tap PC-01 to reserve
+      await tester.ensureVisible(
+        find.byKey(const Key('view-floor-map-button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('view-floor-map-button')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Floor Seat Map'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('floor-map-seat-PC-01')));
       await tester.pumpAndSettle();
       expect(
         find.byKey(const Key('booking-grace-reminder-banner')),
@@ -694,8 +724,8 @@ void main() {
       expect(find.byKey(const Key('grace-countdown-text')), findsOneWidget);
       expect(container.read(labSlotProvider).unreadBookingPassCount, 0);
 
-      // Open Help Chat -> create categorized support ticket -> reply inside ticket chat
-      await tester.tap(find.text('Help Chat'));
+      // Open Support -> create categorized support ticket -> reply inside ticket chat
+      await tester.tap(find.byKey(const Key('nav-tab-support')));
       await tester.pumpAndSettle();
       expect(
         find.byKey(const Key('student-new-ticket-button')),
@@ -744,7 +774,39 @@ void main() {
           .read(labSlotProvider)
           .selectedStudentTicketId!;
 
-      // Sign out, register Engr. Ramon without ID, then promote to Custodian
+      // Open Student Profile tab -> edit program & save -> verify Good standing -> Sign out
+      ScaffoldMessenger.of(
+        tester.element(find.byKey(const Key('nav-tab-profile'))),
+      ).clearSnackBars();
+      await tester.tap(find.byKey(const Key('nav-tab-profile')));
+      await tester.pumpAndSettle();
+      expect(find.text('Marco Santos'), findsWidgets);
+      expect(find.text('Good standing'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('profile-edit-toggle-button')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('profile-program-field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('profile-program-field')),
+        'BS Information Technology',
+      );
+      await tester.ensureVisible(find.byKey(const Key('profile-save-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('profile-save-button')));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(labSlotProvider).currentUser?.courseDepartment,
+        'BS Information Technology · 3rd Year',
+      );
+
+      ScaffoldMessenger.of(
+        tester.element(find.byKey(const Key('sign-out-button'))),
+      ).clearSnackBars();
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('sign-out-button')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('sign-out-button')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Create Account'));
@@ -779,10 +841,11 @@ void main() {
           .updateUserRole(ramonId, UserRole.custodian);
       await tester.pumpAndSettle();
 
-      // Inside Custodian view with tabs + Pending/Seated segmented switcher
+      // Inside Custodian view with 4 tabs + Pending/Seated segmented switcher
       expect(find.text('Check-In'), findsOneWidget);
       expect(find.text('Maintenance'), findsOneWidget);
       expect(find.text('Help Inbox'), findsOneWidget);
+      expect(find.text('Profile'), findsOneWidget);
       expect(
         find.byKey(const Key('custodian-open-qr-scanner-button')),
         findsOneWidget,
@@ -861,7 +924,15 @@ void main() {
         findsOneWidget,
       );
 
-      // Sign back into Admin (Elena) and check Flagged PCs panel on Lab Inventory
+      // Sign back into Admin (Elena) via Profile tab sign-out and check Flagged PCs panel
+      await tester.tap(find.byKey(const Key('nav-tab-profile')));
+      await tester.pumpAndSettle();
+      ScaffoldMessenger.of(
+        tester.element(find.byKey(const Key('sign-out-button'))),
+      ).clearSnackBars();
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('sign-out-button')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('sign-out-button')));
       await tester.pumpAndSettle();
       await tester.enterText(

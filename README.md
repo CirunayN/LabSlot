@@ -22,17 +22,20 @@ lib/
 │   │   ├── labslot_repository.dart                   # Supabase Auth, PostgreSQL CRUD, RPCs & Realtime channels
 │   │   └── local_preferences_repository.dart         # SharedPreferences read-marker persistence
 │   ├── theme/
-│   │   └── app_theme.dart                            # Bento light design system & semantic status colors
+│   │   └── app_theme.dart                            # Electric Violet Bento design system & semantic status tokens
 │   └── widgets/
-│       ├── labslot_shell.dart                        # Role-aware app bar, sync/sign-out & bottom navigation shell
+│       ├── labslot_brand_mark.dart                   # Vector LabSlot squircle & 4-slot sparkle brand emblem
+│       ├── labslot_shell.dart                        # Role-aware header, notification center & 4-tab squircle nav shell
 │       └── support_ticket_widgets.dart               # Reusable ticket topic pills, avatars & thread tiles
 └── features/
     ├── auth/presentation/
     │   ├── login_screen.dart                         # Sign In, Create Account & Forgot Password dialog
     │   └── reset_password_screen.dart                # Set New Password recovery screen
+    ├── profile/presentation/
+    │   └── profile_tab.dart                          # Dedicated Profile tab (live editing, reminders, security & standing)
     ├── student/presentation/
-    │   ├── student_labs_tab.dart                     # Live room selector, software/RAM filters, PC grid, booking & defect modals
-    │   └── student_pass_and_chat_tabs.dart           # Digital QR Booking Pass, 10-min countdown, history & Help Chat
+    │   ├── student_labs_tab.dart                     # Search, Bento KPIs, floor seat-map modal, 2-col PC cards & activity
+    │   └── student_pass_and_chat_tabs.dart           # Bookings QR Pass, 10-min countdown, history & Support Ticket Chat
     ├── custodian/presentation/
     │   ├── custodian_desk_tab.dart                   # Pending check-in queue, scanned pass dialog & active seated check-out
     │   ├── custodian_operations_tabs.dart            # Room status/notes controls, maintenance queue & Help Inbox
@@ -108,9 +111,10 @@ All implemented screens are **live-connected** to Supabase Auth, PostgreSQL, RPC
 | :--- | :--- | :--- |
 | **Login & Create Account** (`login_screen.dart`) | Email or 6-digit Student ID sign-in; student registration with optional 6-digit ID, course, and live password-match validation; role-based portal routing | `resolve_student_email_by_id` RPC, `auth.signInWithPassword`, `auth.signUp`, `on_auth_user_created` trigger, `profiles` |
 | **Forgot & Set New Password** (`login_screen.dart`, `reset_password_screen.dart`) | Password reset link request by email or 6-digit ID with 60s cooldown; deep-link recovery handling; password update | `resolve_student_email_by_id` RPC, `auth.resetPasswordForEmail`, `auth.onAuthStateChange` (`passwordRecovery`), `auth.updateUser` |
-| **Student – Labs Tab** (`student_labs_tab.dart`) | Live room availability selector, fair-use strike warning/restriction banner, software/32GB RAM/Available filter strip, 1–2 hr slot booking, and defective PC reporting | `lab_rooms` (`SELECT`), `pc_stations` (`SELECT`/`UPDATE`), `bookings` (`INSERT`), `maintenance_tickets` (`INSERT`), `audit_logs` (`INSERT`), Realtime channel |
-| **Student – Booking Pass Tab** (`student_pass_and_chat_tabs.dart`) | Scannable QR pass (`LS-XXXX-PCXX`), live 10-minute grace countdown, penalty-free cancellation, automatic no-show expiry (+1 strike), and personal booking history | `bookings` (`SELECT`/`UPDATE`), `pc_stations` (`UPDATE`), `profiles` (`UPDATE`), `release_expired_ghost_slots` RPC |
-| **Student – Help Chat Tab** (`student_pass_and_chat_tabs.dart`) | Categorized support ticket creation (5 topics, quick titles, auto-attached booked PC), Active/History views, unread badges, live replies, and ticket reopen | `chat_messages` (`SELECT`/`INSERT`/`UPDATE`), `audit_logs` (`INSERT`), `LocalPreferencesRepository` (`SharedPreferences`) |
+| **Student – Labs Tab** (`student_labs_tab.dart`) | Global search, Bento KPI cards, interactive floor seat-map modal, room selector, software/32GB RAM/status tabs, 1–2 hr slot booking, defect reporting, and upcoming/recent activity cards | `lab_rooms` (`SELECT`), `pc_stations` (`SELECT`/`UPDATE`), `bookings` (`INSERT`), `maintenance_tickets` (`INSERT`), `audit_logs` (`INSERT`), Realtime channel |
+| **Student – Bookings Tab** (`student_pass_and_chat_tabs.dart`) | Scannable QR pass (`LS-XXXX-PCXX`), live 10-minute grace countdown, penalty-free cancellation, automatic no-show expiry (+1 strike), and personal booking history | `bookings` (`SELECT`/`UPDATE`), `pc_stations` (`UPDATE`), `profiles` (`UPDATE`), `release_expired_ghost_slots` RPC |
+| **Student – Support Tab** (`student_pass_and_chat_tabs.dart`) | Categorized support ticket creation (5 topics, quick titles, auto-attached booked PC), Active/History views, unread badges, live replies, and ticket reopen | `chat_messages` (`SELECT`/`INSERT`/`UPDATE`), `audit_logs` (`INSERT`), `LocalPreferencesRepository` (`SharedPreferences`) |
+| **Profile Tab – All Roles** (`profile_tab.dart`) | Live personal profile editing (Full Name, 6-digit Student ID, Program & Year Level / Department), 30-min booking reminders toggle, password update dialog, and role-aware Account Overview & Fair-Use Standing | `profiles` (`UPDATE`), `resolve_student_email_by_id` RPC, `auth.updateUser`, `audit_logs` (`INSERT`), `LocalPreferencesRepository` |
 | **Custodian – Check-In & QR Scanner** (`custodian_desk_tab.dart`, `qr_pass_scanner_page.dart`) | Searchable Pending/Seated queues, camera QR scanner (flashlight, camera switch, manual code entry), scanned pass dialog, one-tap check-in, and session check-out | `bookings` (`SELECT`/`UPDATE` `check_in_time` & `check_out_time`), `pc_stations` (`UPDATE`), `audit_logs` (`INSERT`) |
 | **Custodian – Maintenance & Help Inbox** (`custodian_operations_tabs.dart`) | Room status toggles (`Open Lab`, `Class in Session`, `Closed`) with custom notes & penalty-free pending booking release; maintenance queue with last-user trace & repair resolution; categorized Help Inbox with `Flag PC` escalation | `lab_rooms` (`UPDATE`), `bookings` (`UPDATE`), `pc_stations` (`UPDATE`), `maintenance_tickets` (`INSERT`/`UPDATE`), `chat_messages` (`INSERT`/`UPDATE`), `audit_logs` (`INSERT`) |
 | **Admin – Lab Inventory & Users** (`admin_inventory_and_roles_tabs.dart`) | Flagged PC resolution, Lab Room CRUD, PC Workstation Profiler (CPU, 16/32/64 GB RAM, GPU, software tags) with capacity sync, RBAC role assignment, and student strike reset/enforcement | `lab_rooms` (`INSERT`/`UPDATE`/`DELETE`), `pc_stations` (`INSERT`/`UPDATE`/`DELETE`), `maintenance_tickets` (`UPDATE`), `profiles` (`UPDATE`), `audit_logs` (`INSERT`) |

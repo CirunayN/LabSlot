@@ -429,7 +429,7 @@ class _AdminAccreditationReportsTabState
                       'of ${report.totalAvailableRoomHours} PC hrs',
                   icon: Icons.insights_rounded,
                   color: AppTheme.primaryBlue,
-                  tint: const Color(0xFFEFF6FF),
+                  tint: AppTheme.violetSoft,
                 ),
                 _kpiCard(
                   isPhone: isPhone,
@@ -440,7 +440,7 @@ class _AdminAccreditationReportsTabState
                       '${report.totalDefectsResolved}/${report.totalDefectsReported} Resolved',
                   icon: Icons.build_circle_outlined,
                   color: AppTheme.primaryIndigo,
-                  tint: const Color(0xFFEEF2FF),
+                  tint: AppTheme.violetSoft,
                 ),
                 _kpiCard(
                   isPhone: isPhone,
@@ -681,7 +681,7 @@ class _AdminAccreditationReportsTabState
                   leading: Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFEFF6FF),
+                      color: AppTheme.violetSoft,
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: const Icon(

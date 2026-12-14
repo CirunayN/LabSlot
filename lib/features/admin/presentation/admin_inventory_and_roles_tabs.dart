@@ -363,23 +363,33 @@ class _AdminInventoryTabState extends ConsumerState<AdminInventoryTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Admin Overview Header
+          // Admin Overview Hero Banner
           Container(
             width: double.infinity,
             margin: const EdgeInsets.only(bottom: 16),
-            padding: EdgeInsets.all(isPhone ? 16 : 20),
-            decoration: AppTheme.bentoCard(radius: 22),
+            padding: EdgeInsets.all(isPhone ? 18 : 22),
+            decoration: BoxDecoration(
+              gradient: AppTheme.heroGradient,
+              borderRadius: BorderRadius.circular(22),
+              boxShadow: [
+                BoxShadow(
+                  color: AppTheme.primaryBlue.withValues(alpha: 0.22),
+                  blurRadius: 18,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
             child: Row(
               children: [
                 Container(
                   padding: const EdgeInsets.all(11),
                   decoration: BoxDecoration(
-                    color: AppTheme.primaryIndigo.withValues(alpha: 0.12),
+                    color: Colors.white.withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: const Icon(
                     Icons.dns_rounded,
-                    color: AppTheme.primaryIndigo,
+                    color: Colors.white,
                     size: 24,
                   ),
                 ),
@@ -391,17 +401,17 @@ class _AdminInventoryTabState extends ConsumerState<AdminInventoryTab> {
                       const Text(
                         'Campus Lab & Hardware Inventory',
                         style: TextStyle(
-                          fontSize: 16,
+                          fontSize: 17,
                           fontWeight: FontWeight.w800,
-                          color: AppTheme.textPrimary,
+                          color: Colors.white,
                         ),
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 3),
                       Text(
                         '${state.rooms.length} Laboratories  •  ${state.stations.length} PC Stations  •  ${openTickets.length} Flagged',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12.5,
-                          color: AppTheme.textSecondary,
+                          color: Colors.white.withValues(alpha: 0.86),
                         ),
                       ),
                     ],
@@ -1041,7 +1051,7 @@ class _AdminInventoryTabState extends ConsumerState<AdminInventoryTab> {
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.all(14),
         decoration: AppTheme.bentoCard(
-          backgroundColor: isSelected ? const Color(0xFFF5F9FF) : Colors.white,
+          backgroundColor: isSelected ? AppTheme.violetSoft : Colors.white,
           borderColor: isSelected ? AppTheme.primaryBlue : null,
           radius: 18,
         ),

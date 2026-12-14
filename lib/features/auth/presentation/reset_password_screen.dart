@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/providers/labslot_controller.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/labslot_brand_mark.dart';
 
 class ResetPasswordScreen extends ConsumerStatefulWidget {
   const ResetPasswordScreen({super.key});
@@ -119,7 +120,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFFEAF1FF), Color(0xFFF4F6FB), Color(0xFFECFDF5)],
+            colors: [Color(0xFFEFEEFF), Color(0xFFF7F8FC), Color(0xFFECFDF5)],
           ),
         ),
         child: SafeArea(
@@ -131,26 +132,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
-                      width: 62,
-                      height: 62,
-                      decoration: BoxDecoration(
-                        gradient: AppTheme.heroGradient,
-                        borderRadius: BorderRadius.circular(20),
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppTheme.primaryBlue.withValues(alpha: 0.25),
-                            blurRadius: 20,
-                            offset: const Offset(0, 10),
-                          ),
-                        ],
-                      ),
-                      child: const Icon(
-                        Icons.lock_reset_rounded,
-                        color: Colors.white,
-                        size: 30,
-                      ),
-                    ),
+                    const LabSlotBrandMark(size: 64),
                     const SizedBox(height: 16),
                     const Text(
                       'Set New Password',
@@ -188,7 +170,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                                 vertical: 10,
                               ),
                               decoration: BoxDecoration(
-                                color: const Color(0xFFEFF6FF),
+                                color: AppTheme.violetSoft,
                                 borderRadius: BorderRadius.circular(14),
                                 border: Border.all(
                                   color: AppTheme.primaryBlue.withValues(
