@@ -986,7 +986,9 @@ class _AdminInventoryTabState extends ConsumerState<AdminInventoryTab> {
                                 ),
                               ),
                               const SizedBox(height: 10),
-                              Row(
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
                                 children: [
                                   OutlinedButton(
                                     onPressed: () {
@@ -995,7 +997,6 @@ class _AdminInventoryTabState extends ConsumerState<AdminInventoryTab> {
                                     },
                                     child: const Text('Inspect lab'),
                                   ),
-                                  const SizedBox(width: 8),
                                   ElevatedButton.icon(
                                     key: Key(
                                       'admin-restore-ticket-${ticket.id}',
@@ -1410,73 +1411,96 @@ class _AdminInventoryTabState extends ConsumerState<AdminInventoryTab> {
               ],
             ),
             const SizedBox(height: 14),
-            Row(
-              children: [
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 11,
-                      vertical: 9,
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 9,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(11),
+                          ),
+                        ),
+                        onPressed: onViewPcs,
+                        icon: const Icon(
+                          Icons.desktop_windows_outlined,
+                          size: 15,
+                        ),
+                        label: const Text(
+                          'View PCs',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        key: Key('admin-edit-room-${room.code}'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 9,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(11),
+                          ),
+                        ),
+                        onPressed: onEdit,
+                        icon: const Icon(Icons.edit_outlined, size: 15),
+                        label: const Text(
+                          'Edit lab',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  OutlinedButton(
+                    key: Key('admin-delete-room-${room.code}'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.reservedRed,
+                      side: BorderSide(
+                        color: AppTheme.reservedRed.withValues(alpha: 0.25),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 9,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(11),
+                      ),
                     ),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(11),
+                    onPressed: onDelete,
+                    child: const Text(
+                      'Remove',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
-                  onPressed: onViewPcs,
-                  icon: const Icon(Icons.desktop_windows_outlined, size: 15),
-                  label: const Text(
-                    'View PCs',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  key: Key('admin-edit-room-${room.code}'),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 11,
-                      vertical: 9,
-                    ),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(11),
-                    ),
-                  ),
-                  onPressed: onEdit,
-                  icon: const Icon(Icons.edit_outlined, size: 15),
-                  label: const Text(
-                    'Edit lab',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                  ),
-                ),
-                const Spacer(),
-                OutlinedButton(
-                  key: Key('admin-delete-room-${room.code}'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppTheme.reservedRed,
-                    side: BorderSide(
-                      color: AppTheme.reservedRed.withValues(alpha: 0.25),
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 9,
-                    ),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(11),
-                    ),
-                  ),
-                  onPressed: onDelete,
-                  child: const Text(
-                    'Remove',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         ),

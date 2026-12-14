@@ -1650,14 +1650,18 @@ class _CustodianHelpDeskInboxTabState
                   color: AppTheme.textSecondary,
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  _segmentIndex == 0
-                      ? 'View resolved ticket history'
-                      : 'Back to active support tickets',
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppTheme.textSecondary,
+                Flexible(
+                  child: Text(
+                    _segmentIndex == 0
+                        ? 'View resolved ticket history'
+                        : 'Back to active support tickets',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textSecondary,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 4),
@@ -2047,7 +2051,7 @@ class _InboxSegmentButton extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
         decoration: BoxDecoration(
           color: selected ? AppTheme.custodianTeal : Colors.transparent,
           borderRadius: BorderRadius.circular(12),
@@ -2056,13 +2060,17 @@ class _InboxSegmentButton extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(icon, size: 15.5, color: fg),
-            const SizedBox(width: 6),
-            Text(
-              '$label $count',
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w800,
-                color: fg,
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                '$label $count',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: fg,
+                ),
               ),
             ),
           ],

@@ -17,9 +17,11 @@ class ProfileTab extends ConsumerStatefulWidget {
 class _ProfileTabState extends ConsumerState<ProfileTab> {
   final _fullNameController = TextEditingController();
   final _studentIdController = TextEditingController();
+  final _staffIdController = TextEditingController();
   final _programController = TextEditingController();
 
   String _selectedYearLevel = '3rd Year';
+  String _selectedDepartment = 'DPT Laboratories';
   String? _syncedUserSignature;
   bool _isEditing = false;
   bool _isSaving = false;
@@ -28,34 +30,47 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
   void dispose() {
     _fullNameController.dispose();
     _studentIdController.dispose();
+    _staffIdController.dispose();
     _programController.dispose();
     super.dispose();
   }
 
   void _syncControllersFromUser(UserProfile user, {bool force = false}) {
     final sig =
-        '${user.id}|${user.fullName}|${user.studentIdNumber}|${user.courseDepartment}';
+        '${user.id}|${user.role.dbValue}|${user.fullName}|${user.studentIdNumber}|${user.courseDepartment}';
     if (!force && (_isEditing || _syncedUserSignature == sig)) return;
     _syncedUserSignature = sig;
     _fullNameController.text = user.fullName;
     _studentIdController.text = user.studentIdNumber ?? '';
+    _staffIdController.text = user.parsedStaffId;
     _programController.text = user.parsedProgram;
     _selectedYearLevel = user.parsedYearLevel;
+    _selectedDepartment = user.parsedDepartment;
+  }
+
+  List<String> _departmentOptionsFor(String current) {
+    final opts = List<String>.from(UserProfile.supportedStaffDepartments);
+    if (current.trim().isNotEmpty && !opts.contains(current.trim())) {
+      opts.insert(0, current.trim());
+    }
+    return opts;
   }
 
   Future<void> _saveProfile(UserProfile user) async {
     if (_isSaving) return;
     setState(() => _isSaving = true);
 
+    final isStudent = user.role == UserRole.student;
     final res = await ref
         .read(labSlotProvider.notifier)
         .updateCurrentUserProfile(
           fullName: _fullNameController.text,
-          studentIdNumber: user.role == UserRole.student
-              ? _studentIdController.text
-              : null,
-          programOrDepartment: _programController.text,
-          yearLevel: user.role == UserRole.student ? _selectedYearLevel : null,
+          studentIdNumber: isStudent ? _studentIdController.text : null,
+          programOrDepartment: isStudent
+              ? _programController.text
+              : _selectedDepartment,
+          yearLevel: isStudent ? _selectedYearLevel : null,
+          staffId: isStudent ? null : _staffIdController.text,
         );
 
     if (!mounted) return;
@@ -80,7 +95,9 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
     );
   }
 
-  Future<void> _showChangePasswordDialog() async {
+  Future<void> _showChangePasswordDialog({required bool isCustodian}) async {
+    final accent = isCustodian ? AppTheme.custodianTeal : AppTheme.primaryBlue;
+    final softBg = isCustodian ? AppTheme.custodianSoft : AppTheme.violetSoft;
     final newPassCtrl = TextEditingController();
     final confirmPassCtrl = TextEditingController();
     bool obscureNew = true;
@@ -97,14 +114,10 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
               Container(
                 padding: const EdgeInsets.all(9),
                 decoration: BoxDecoration(
-                  color: AppTheme.violetSoft,
+                  color: softBg,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Icon(
-                  Icons.shield_outlined,
-                  color: AppTheme.primaryBlue,
-                  size: 20,
-                ),
+                child: Icon(Icons.shield_outlined, color: accent, size: 20),
               ),
               const SizedBox(width: 10),
               const Expanded(
@@ -215,6 +228,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
             ),
             ElevatedButton(
               key: const Key('profile-update-password-submit'),
+              style: ElevatedButton.styleFrom(backgroundColor: accent),
               onPressed: submitting
                   ? null
                   : () async {
@@ -257,7 +271,9 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
     confirmPassCtrl.dispose();
   }
 
-  Future<void> _showAppSettingsSheet() async {
+  Future<void> _showAppSettingsSheet({required bool isCustodian}) async {
+    final accent = isCustodian ? AppTheme.custodianTeal : AppTheme.primaryBlue;
+
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -325,8 +341,8 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                               const SizedBox(height: 2),
                               Text(
                                 live
-                                    ? 'Real-time PostgreSQL WebSocket sync active · LabSlot v2.0'
-                                    : 'Launched without live .env configuration · LabSlot v2.0',
+                                    ? 'Real-time PostgreSQL WebSocket sync active · LabSlot v2.1'
+                                    : 'Launched without live .env configuration · LabSlot v2.1',
                                 style: const TextStyle(
                                   fontSize: 12,
                                   color: AppTheme.textSecondary,
@@ -342,6 +358,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(backgroundColor: accent),
                       onPressed: (!live || st.isSyncing)
                           ? null
                           : () async {
@@ -389,9 +406,31 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
 
     final isPhone = MediaQuery.sizeOf(context).width < 600;
     final isStudent = user.role == UserRole.student;
-    final heroSubtitle = isStudent
-        ? '${user.parsedProgram} · ID ${(user.studentIdNumber != null && user.studentIdNumber!.isNotEmpty) ? user.studentIdNumber : 'Unassigned'}'
-        : '${user.courseDepartment} · ${user.role.label}';
+    final isCustodian = user.role == UserRole.custodian;
+    final isAdmin = user.role == UserRole.admin;
+
+    final accentColor = isCustodian
+        ? AppTheme.custodianTeal
+        : AppTheme.primaryBlue;
+    final softTint = isCustodian
+        ? AppTheme.custodianSoft
+        : AppTheme.violetSoft;
+    final heroGrad = isCustodian
+        ? AppTheme.custodianHeroGradient
+        : AppTheme.profileHeroGradient;
+
+    final String heroSubtitle;
+    if (isStudent) {
+      heroSubtitle =
+          '${user.parsedProgram} · ID ${(user.studentIdNumber != null && user.studentIdNumber!.isNotEmpty) ? user.studentIdNumber : 'Unassigned'}';
+    } else if (isCustodian) {
+      heroSubtitle = 'Laboratory Custodian · Staff ID ${user.parsedStaffId}';
+    } else {
+      heroSubtitle =
+          'Campus Laboratory Administrator · Staff ID ${user.parsedStaffId}';
+    }
+
+    final deptOptions = _departmentOptionsFor(_selectedDepartment);
 
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
@@ -402,21 +441,21 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
       ),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
+          constraints: const BoxConstraints(maxWidth: 740),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 1. Gradient Profile Hero Card
+              // 1. Role-Tailored Gradient Hero Card
               Container(
                 key: const Key('profile-hero-card'),
                 width: double.infinity,
                 padding: EdgeInsets.all(isPhone ? 20 : 24),
                 decoration: BoxDecoration(
-                  gradient: AppTheme.profileHeroGradient,
+                  gradient: heroGrad,
                   borderRadius: BorderRadius.circular(26),
                   boxShadow: [
                     BoxShadow(
-                      color: AppTheme.primaryBlue.withValues(alpha: 0.24),
+                      color: accentColor.withValues(alpha: 0.24),
                       blurRadius: 24,
                       offset: const Offset(0, 10),
                     ),
@@ -426,6 +465,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         Stack(
                           clipBehavior: Clip.none,
@@ -435,15 +475,19 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                               height: 64,
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.94),
+                                color: isCustodian
+                                    ? const Color(0xFFE6FBF4)
+                                    : Colors.white.withValues(alpha: 0.94),
                                 borderRadius: BorderRadius.circular(20),
                               ),
                               child: Text(
                                 user.initials,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 22,
                                   fontWeight: FontWeight.w800,
-                                  color: AppTheme.primaryBlue,
+                                  color: isCustodian
+                                      ? const Color(0xFF065F46)
+                                      : AppTheme.primaryBlue,
                                   letterSpacing: -0.5,
                                 ),
                               ),
@@ -462,14 +506,14 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                                     color: Colors.white,
                                     shape: BoxShape.circle,
                                     border: Border.all(
-                                      color: AppTheme.primaryBlue,
+                                      color: accentColor,
                                       width: 2,
                                     ),
                                   ),
-                                  child: const Icon(
+                                  child: Icon(
                                     Icons.edit_outlined,
                                     size: 13.5,
-                                    color: AppTheme.primaryBlue,
+                                    color: accentColor,
                                   ),
                                 ),
                               ),
@@ -481,6 +525,47 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
+                              if (!isStudent) ...[
+                                Container(
+                                  margin: const EdgeInsets.only(bottom: 6),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 3.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        isCustodian
+                                            ? Icons.check_rounded
+                                            : Icons.shield_outlined,
+                                        size: 12,
+                                        color: Colors.white,
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Flexible(
+                                        child: Text(
+                                          isCustodian
+                                              ? 'VERIFIED STAFF'
+                                              : 'SYSTEM ADMINISTRATOR',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 9.8,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: 0.5,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                               Text(
                                 user.fullName,
                                 style: const TextStyle(
@@ -494,9 +579,9 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                               Text(
                                 heroSubtitle,
                                 style: TextStyle(
-                                  fontSize: 12.8,
+                                  fontSize: 12.6,
                                   fontWeight: FontWeight.w500,
-                                  color: Colors.white.withValues(alpha: 0.86),
+                                  color: Colors.white.withValues(alpha: 0.88),
                                 ),
                               ),
                             ],
@@ -514,10 +599,10 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                           style: OutlinedButton.styleFrom(
                             foregroundColor: Colors.white,
                             backgroundColor: Colors.white.withValues(
-                              alpha: 0.12,
+                              alpha: 0.13,
                             ),
                             side: BorderSide(
-                              color: Colors.white.withValues(alpha: 0.28),
+                              color: Colors.white.withValues(alpha: 0.30),
                             ),
                             padding: const EdgeInsets.symmetric(vertical: 13),
                             shape: RoundedRectangleBorder(
@@ -577,7 +662,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                                   : () => _saveProfile(user),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: Colors.white,
-                                foregroundColor: AppTheme.primaryBlue,
+                                foregroundColor: accentColor,
                                 padding: const EdgeInsets.symmetric(
                                   vertical: 13,
                                 ),
@@ -599,7 +684,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
 
               const SizedBox(height: 18),
 
-              // 2. Personal Information Card
+              // 2. Identity Information Card (Personal / Staff / Administrator)
               Container(
                 width: double.infinity,
                 padding: EdgeInsets.all(isPhone ? 20 : 24),
@@ -607,9 +692,13 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Personal information',
-                      style: TextStyle(
+                    Text(
+                      isStudent
+                          ? 'Personal information'
+                          : (isCustodian
+                                ? 'Staff information'
+                                : 'Administrator information'),
+                      style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w800,
                         color: AppTheme.textPrimary,
@@ -619,8 +708,12 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                     const SizedBox(height: 4),
                     Text(
                       _isEditing
-                          ? 'Update your details below and tap Save changes.'
-                          : 'Keep your contact details up to date.',
+                          ? 'Update your details below and tap Save profile.'
+                          : (isStudent
+                                ? 'Keep your contact details up to date.'
+                                : (isCustodian
+                                      ? 'Your identity and campus contact details.'
+                                      : 'Your identity and system contact details.')),
                       style: const TextStyle(
                         fontSize: 12.8,
                         color: AppTheme.textSecondary,
@@ -628,7 +721,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                     ),
                     const SizedBox(height: 18),
 
-                    _ProfileFieldLabel('Full name'),
+                    const _ProfileFieldLabel('Full name'),
                     TextField(
                       key: const Key('profile-fullname-field'),
                       controller: _fullNameController,
@@ -646,7 +739,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                     const SizedBox(height: 14),
 
                     if (isStudent) ...[
-                      _ProfileFieldLabel('Student ID'),
+                      const _ProfileFieldLabel('Student ID'),
                       TextField(
                         key: const Key('profile-student-id-field'),
                         controller: _studentIdController,
@@ -671,37 +764,26 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                         ),
                       ),
                       const SizedBox(height: 14),
-                    ] else ...[
-                      _ProfileFieldLabel('Campus role'),
-                      _ReadOnlyProfileBox(text: user.role.label),
+                      const _ProfileFieldLabel('School email'),
+                      _ReadOnlyProfileBox(text: user.email),
                       const SizedBox(height: 14),
-                    ],
-
-                    _ProfileFieldLabel('School email'),
-                    _ReadOnlyProfileBox(text: user.email),
-                    const SizedBox(height: 14),
-
-                    _ProfileFieldLabel(
-                      isStudent ? 'Program' : 'Department / Office',
-                    ),
-                    TextField(
-                      key: const Key('profile-program-field'),
-                      controller: _programController,
-                      readOnly: !_isEditing,
-                      onTap: () {
-                        if (!_isEditing) setState(() => _isEditing = true);
-                      },
-                      autofillHints: const [],
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: AppTheme.textPrimary,
+                      const _ProfileFieldLabel('Program'),
+                      TextField(
+                        key: const Key('profile-program-field'),
+                        controller: _programController,
+                        readOnly: !_isEditing,
+                        onTap: () {
+                          if (!_isEditing) setState(() => _isEditing = true);
+                        },
+                        autofillHints: const [],
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.textPrimary,
+                        ),
                       ),
-                    ),
-
-                    if (isStudent) ...[
                       const SizedBox(height: 14),
-                      _ProfileFieldLabel('Year level'),
+                      const _ProfileFieldLabel('Year level'),
                       DropdownButtonFormField<String>(
                         key: const Key('profile-year-dropdown'),
                         initialValue:
@@ -725,6 +807,58 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                           setState(() {
                             _isEditing = true;
                             _selectedYearLevel = val;
+                          });
+                        },
+                      ),
+                    ] else ...[
+                      const _ProfileFieldLabel('Staff ID'),
+                      TextField(
+                        key: const Key('profile-staff-id-field'),
+                        controller: _staffIdController,
+                        readOnly: !_isEditing,
+                        textCapitalization: TextCapitalization.characters,
+                        onTap: () {
+                          if (!_isEditing) setState(() => _isEditing = true);
+                        },
+                        autofillHints: const [],
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      const _ProfileFieldLabel('Work email'),
+                      _ReadOnlyProfileBox(text: user.email),
+                      const SizedBox(height: 14),
+                      const _ProfileFieldLabel('Position'),
+                      _ReadOnlyProfileBox(text: user.role.label),
+                      const SizedBox(height: 14),
+                      const _ProfileFieldLabel('Department'),
+                      DropdownButtonFormField<String>(
+                        key: const Key('profile-department-dropdown'),
+                        initialValue: deptOptions.firstWhere(
+                          (d) => d == _selectedDepartment,
+                          orElse: () => deptOptions.first,
+                        ),
+                        isExpanded: true,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.textPrimary,
+                        ),
+                        items: [
+                          for (final d in deptOptions)
+                            DropdownMenuItem(
+                              value: d,
+                              child: Text(d, overflow: TextOverflow.ellipsis),
+                            ),
+                        ],
+                        onChanged: (val) {
+                          if (val == null) return;
+                          setState(() {
+                            _isEditing = true;
+                            _selectedDepartment = val;
                           });
                         },
                       ),
@@ -755,6 +889,9 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                             flex: 2,
                             child: ElevatedButton.icon(
                               key: const Key('profile-save-button'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: accentColor,
+                              ),
                               onPressed: _isSaving
                                   ? null
                                   : () => _saveProfile(user),
@@ -771,9 +908,18 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                 ),
               ),
 
+              // 3. Work Assignment (Custodian) or Administrative Scope (Admin)
+              if (isCustodian) ...[
+                const SizedBox(height: 18),
+                _buildCustodianWorkAssignmentCard(state, isPhone: isPhone),
+              ] else if (isAdmin) ...[
+                const SizedBox(height: 18),
+                _buildAdminScopeCard(isPhone: isPhone),
+              ],
+
               const SizedBox(height: 18),
 
-              // 3. Preferences Card
+              // 4. Preferences / Notifications Card
               Container(
                 width: double.infinity,
                 padding: EdgeInsets.all(isPhone ? 20 : 24),
@@ -781,9 +927,9 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Preferences',
-                      style: TextStyle(
+                    Text(
+                      isStudent ? 'Preferences' : 'Notifications',
+                      style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w800,
                         color: AppTheme.textPrimary,
@@ -791,9 +937,13 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    const Text(
-                      'Choose how LabSlot works for you.',
-                      style: TextStyle(
+                    Text(
+                      isStudent
+                          ? 'Choose how LabSlot works for you.'
+                          : (isCustodian
+                                ? 'Choose which operational updates you receive.'
+                                : 'Choose which administrative events you receive.'),
+                      style: const TextStyle(
                         fontSize: 12.8,
                         color: AppTheme.textSecondary,
                       ),
@@ -807,32 +957,40 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                           width: 42,
                           height: 42,
                           decoration: BoxDecoration(
-                            color: AppTheme.violetSoft,
+                            color: softTint,
                             borderRadius: BorderRadius.circular(13),
                           ),
-                          child: const Icon(
+                          child: Icon(
                             Icons.notifications_none_rounded,
-                            color: AppTheme.primaryBlue,
+                            color: accentColor,
                             size: 21,
                           ),
                         ),
                         const SizedBox(width: 14),
-                        const Expanded(
+                        Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Booking reminders',
-                                style: TextStyle(
+                                isStudent
+                                    ? 'Booking reminders'
+                                    : (isCustodian
+                                          ? 'Check-in alerts'
+                                          : 'System alerts'),
+                                style: const TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w700,
                                   color: AppTheme.textPrimary,
                                 ),
                               ),
-                              SizedBox(height: 2),
+                              const SizedBox(height: 2),
                               Text(
-                                'Get notified 30 minutes before a session.',
-                                style: TextStyle(
+                                isStudent
+                                    ? 'Get notified 30 minutes before a session.'
+                                    : (isCustodian
+                                          ? 'Get notified when a student enters the queue.'
+                                          : 'Get notified about access and service events.'),
+                                style: const TextStyle(
                                   fontSize: 12.2,
                                   color: AppTheme.textSecondary,
                                 ),
@@ -842,6 +1000,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                         ),
                         Switch(
                           key: const Key('profile-reminders-switch'),
+                          activeTrackColor: accentColor,
                           value: state.bookingRemindersEnabled,
                           onChanged: controller.toggleBookingReminders,
                         ),
@@ -853,7 +1012,8 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                     InkWell(
                       key: const Key('profile-security-manage-button'),
                       borderRadius: BorderRadius.circular(14),
-                      onTap: _showChangePasswordDialog,
+                      onTap: () =>
+                          _showChangePasswordDialog(isCustodian: isCustodian),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 2),
                         child: Row(
@@ -862,32 +1022,40 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                               width: 42,
                               height: 42,
                               decoration: BoxDecoration(
-                                color: AppTheme.violetSoft,
+                                color: softTint,
                                 borderRadius: BorderRadius.circular(13),
                               ),
-                              child: const Icon(
+                              child: Icon(
                                 Icons.verified_user_outlined,
-                                color: AppTheme.primaryBlue,
+                                color: accentColor,
                                 size: 21,
                               ),
                             ),
                             const SizedBox(width: 14),
-                            const Expanded(
+                            Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'Account security',
-                                    style: TextStyle(
+                                    isStudent
+                                        ? 'Account security'
+                                        : (isCustodian
+                                              ? 'Maintenance updates'
+                                              : 'Report summaries'),
+                                    style: const TextStyle(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w700,
                                       color: AppTheme.textPrimary,
                                     ),
                                   ),
-                                  SizedBox(height: 2),
+                                  const SizedBox(height: 2),
                                   Text(
-                                    'Update password and active session safety.',
-                                    style: TextStyle(
+                                    isStudent
+                                        ? 'Update password and active session safety.'
+                                        : (isCustodian
+                                              ? 'Receive changes to active repair tickets.'
+                                              : 'Receive weekly utilization reports.'),
+                                    style: const TextStyle(
                                       fontSize: 12.2,
                                       color: AppTheme.textSecondary,
                                     ),
@@ -895,19 +1063,19 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                                 ],
                               ),
                             ),
-                            const Text(
+                            Text(
                               'Manage',
                               style: TextStyle(
                                 fontSize: 12.8,
                                 fontWeight: FontWeight.w700,
-                                color: AppTheme.primaryBlue,
+                                color: accentColor,
                               ),
                             ),
                             const SizedBox(width: 4),
-                            const Icon(
+                            Icon(
                               Icons.chevron_right_rounded,
                               size: 18,
-                              color: AppTheme.primaryBlue,
+                              color: accentColor,
                             ),
                           ],
                         ),
@@ -919,12 +1087,12 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
 
               const SizedBox(height: 18),
 
-              // 4. Account Overview Card
-              _buildAccountOverviewCard(state, user, isPhone: isPhone),
+              // 5. Overview Card (Account overview / Today's overview / System overview)
+              _buildRoleOverviewCard(state, user, isPhone: isPhone),
 
               const SizedBox(height: 18),
 
-              // 5. Settings & Sign Out Card
+              // 6. Settings & Sign Out Card
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(vertical: 6),
@@ -935,7 +1103,8 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                       tileKey: const Key('profile-app-settings-tile'),
                       icon: Icons.settings_outlined,
                       label: 'App settings',
-                      onTap: _showAppSettingsSheet,
+                      onTap: () =>
+                          _showAppSettingsSheet(isCustodian: isCustodian),
                     ),
                     const Padding(
                       padding: EdgeInsets.symmetric(horizontal: 18),
@@ -945,7 +1114,8 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                       tileKey: const Key('profile-privacy-security-tile'),
                       icon: Icons.shield_outlined,
                       label: 'Privacy & security',
-                      onTap: _showChangePasswordDialog,
+                      onTap: () =>
+                          _showChangePasswordDialog(isCustodian: isCustodian),
                     ),
                     const Padding(
                       padding: EdgeInsets.symmetric(horizontal: 18),
@@ -968,15 +1138,287 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
     );
   }
 
-  Widget _buildAccountOverviewCard(
+  Widget _buildCustodianWorkAssignmentCard(
+    LabSlotState state, {
+    required bool isPhone,
+  }) {
+    final primaryBuilding = state.rooms.isNotEmpty
+        ? state.rooms.first.buildingFloor.split(',').last.trim()
+        : 'DPT Building';
+
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(isPhone ? 20 : 24),
+      decoration: AppTheme.bentoCard(radius: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Expanded(
+                child: Text(
+                  'Work assignment',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: AppTheme.custodianSoft,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.circle, size: 7, color: AppTheme.custodianTeal),
+                    SizedBox(width: 5),
+                    Text(
+                      'ON DUTY',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.4,
+                        color: AppTheme.custodianTeal,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Your active shift and managed laboratory rooms.',
+            style: TextStyle(fontSize: 12.8, color: AppTheme.textSecondary),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: _ScopeMiniTile(
+                  icon: Icons.schedule_rounded,
+                  iconColor: AppTheme.custodianTeal,
+                  iconBg: AppTheme.custodianSoft,
+                  eyebrow: 'CURRENT SHIFT',
+                  title: '7:30 AM – 5:00 PM',
+                  subtitle: 'Monday to Friday',
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _ScopeMiniTile(
+                  icon: Icons.location_on_outlined,
+                  iconColor: AppTheme.custodianTeal,
+                  iconBg: AppTheme.custodianSoft,
+                  eyebrow: 'PRIMARY CAMPUS',
+                  title: primaryBuilding,
+                  subtitle: state.rooms.isNotEmpty
+                      ? '${state.rooms.length} managed rooms'
+                      : 'Main Campus',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          const Divider(height: 1),
+          const SizedBox(height: 14),
+          const Text(
+            'MANAGED LABORATORIES',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.6,
+              color: AppTheme.textMuted,
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (state.rooms.isEmpty)
+            const Text(
+              'No laboratory rooms configured yet.',
+              style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
+            )
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final r in state.rooms)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppTheme.custodianSoft,
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: Text(
+                      r.code,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.custodianTeal,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAdminScopeCard({required bool isPhone}) {
+    const permissions = [
+      'User roles',
+      'Lab inventory',
+      'Reports',
+      'Audit logs',
+    ];
+
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(isPhone ? 20 : 24),
+      decoration: AppTheme.bentoCard(radius: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Expanded(
+                child: Text(
+                  'Administrative scope',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: AppTheme.violetSoft,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.circle, size: 7, color: AppTheme.primaryBlue),
+                    SizedBox(width: 5),
+                    Text(
+                      'ACTIVE',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.4,
+                        color: AppTheme.primaryBlue,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Your system access and managed campus resources.',
+            style: TextStyle(fontSize: 12.8, color: AppTheme.textSecondary),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: const [
+              Expanded(
+                child: _ScopeMiniTile(
+                  icon: Icons.schedule_rounded,
+                  iconColor: AppTheme.primaryBlue,
+                  iconBg: AppTheme.violetSoft,
+                  eyebrow: 'ACCESS LEVEL',
+                  title: 'Super Admin',
+                  subtitle: 'Full system access',
+                ),
+              ),
+              SizedBox(width: 10),
+              Expanded(
+                child: _ScopeMiniTile(
+                  icon: Icons.location_on_outlined,
+                  iconColor: AppTheme.primaryBlue,
+                  iconBg: AppTheme.violetSoft,
+                  eyebrow: 'PRIMARY CAMPUS',
+                  title: 'Main Campus',
+                  subtitle: 'All laboratory buildings',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          const Divider(height: 1),
+          const SizedBox(height: 14),
+          const Text(
+            'ADMINISTRATIVE PERMISSIONS',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.6,
+              color: AppTheme.textMuted,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final perm in permissions)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.violetSoft,
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: Text(
+                    perm,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.primaryBlue,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRoleOverviewCard(
     LabSlotState state,
     UserProfile user, {
     required bool isPhone,
   }) {
     final isStudent = user.role == UserRole.student;
+    final isCustodian = user.role == UserRole.custodian;
     final strikes = user.strikeCount;
     final suspended = user.isSuspended || strikes >= 3;
 
+    final String cardHeading;
     final String row1Label;
     final String row1Value;
     final String row2Label;
@@ -986,6 +1428,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
     final Color row3Color;
 
     if (isStudent) {
+      cardHeading = 'Account overview';
       row1Label = 'Bookings this semester';
       row1Value = '${state.currentUserSemesterBookingsCount}';
       row2Label = 'Total lab hours';
@@ -995,27 +1438,28 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
       row3Color = suspended
           ? AppTheme.reservedRed
           : (strikes > 0 ? AppTheme.warningAmber : AppTheme.availableGreen);
-    } else if (user.role == UserRole.custodian) {
-      row1Label = 'Pending counter check-ins';
-      row1Value = '${state.pendingCheckInBookings.length}';
-      row2Label = 'Active seated sessions';
-      row2Value = '${state.activeCheckedInBookings.length}';
-      row3Label = 'Open maintenance tickets';
+    } else if (isCustodian) {
+      cardHeading = "Today's overview";
+      row1Label = 'Students checked in';
+      row1Value = '${state.checkedInSessionsCount}';
+      row2Label = 'Active workstations';
+      row2Value = '${state.operationalStationsCount}';
+      row3Label = 'Open maintenance';
       final openMaint = state.maintenanceTickets
           .where((t) => !t.isResolved)
           .length;
       row3Value = '$openMaint';
-      row3Color = openMaint > 0
-          ? AppTheme.warningAmber
-          : AppTheme.availableGreen;
+      row3Color = AppTheme.custodianTeal;
     } else {
-      row1Label = 'Managed laboratories';
-      row1Value = '${state.rooms.length}';
-      row2Label = 'Total workstations';
-      row2Value = '${state.stations.length}';
-      row3Label = 'Registered campus users';
-      row3Value = '${state.users.length}';
-      row3Color = AppTheme.primaryBlue;
+      cardHeading = 'System overview';
+      row1Label = 'Managed users';
+      row1Value = '${state.users.length}';
+      row2Label = 'Laboratories';
+      row2Value = '${state.rooms.length}';
+      row3Label = 'Active workstations';
+      row3Value =
+          '${state.operationalStationsCount} / ${state.stations.length}';
+      row3Color = AppTheme.availableGreen;
     }
 
     final Color bannerBg;
@@ -1024,16 +1468,18 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
     final String bannerTitle;
     final String bannerSub;
 
-    if (!isStudent) {
+    if (isCustodian) {
+      bannerBg = AppTheme.custodianSoft;
+      bannerFg = AppTheme.custodianTeal;
+      bannerIcon = Icons.verified_user_outlined;
+      bannerTitle = 'Full staff access';
+      bannerSub = 'Check-in and room controls are enabled.';
+    } else if (!isStudent) {
       bannerBg = AppTheme.availableBg;
       bannerFg = AppTheme.availableGreen;
       bannerIcon = Icons.verified_user_outlined;
-      bannerTitle = user.role == UserRole.admin
-          ? 'Administrator privileges active'
-          : 'Custodian desk access active';
-      bannerSub = user.role == UserRole.admin
-          ? 'Full room inventory, RBAC role control, and utilization reports.'
-          : 'Authorized for QR pass check-in, room control, and repairs.';
+      bannerTitle = 'Protected account';
+      bannerSub = 'Full administrative access is enabled.';
     } else if (suspended) {
       bannerBg = AppTheme.reservedBg;
       bannerFg = AppTheme.reservedRed;
@@ -1063,9 +1509,9 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Account overview',
-            style: TextStyle(
+          Text(
+            cardHeading,
+            style: const TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w800,
               color: AppTheme.textPrimary,
@@ -1118,6 +1564,90 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                         ),
                       ),
                     ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ScopeMiniTile extends StatelessWidget {
+  final IconData icon;
+  final Color iconColor;
+  final Color iconBg;
+  final String eyebrow;
+  final String title;
+  final String subtitle;
+
+  const _ScopeMiniTile({
+    required this.icon,
+    required this.iconColor,
+    required this.iconBg,
+    required this.eyebrow,
+    required this.title,
+    required this.subtitle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isNarrow = MediaQuery.sizeOf(context).width < 390;
+    return Container(
+      padding: EdgeInsets.all(isNarrow ? 12 : 14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF7F8FB),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: iconBg,
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Icon(icon, size: 18, color: iconColor),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  eyebrow,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 9.2,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.5,
+                    color: AppTheme.textMuted,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.8,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppTheme.textSecondary,
                   ),
                 ),
               ],

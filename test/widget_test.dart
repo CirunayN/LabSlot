@@ -384,100 +384,105 @@ void main() {
       );
     });
 
-    test('Admin Lab & PC CRUD updates, delete guards, and capacity sync', () async {
-      await controller.signUpWithCredentials(
-        email: 'admin@campus.edu.ph',
-        password: 'password123',
-        fullName: 'Dr. Elena',
-        courseDepartment: 'ITS',
-        role: UserRole.admin,
-      );
-      final adminId = container.read(labSlotProvider).currentUser!.id;
+    test(
+      'Admin Lab & PC CRUD updates, delete guards, and capacity sync',
+      () async {
+        await controller.signUpWithCredentials(
+          email: 'admin@campus.edu.ph',
+          password: 'password123',
+          fullName: 'Dr. Elena',
+          courseDepartment: 'ITS',
+          role: UserRole.admin,
+        );
+        final adminId = container.read(labSlotProvider).currentUser!.id;
 
-      await controller.signUpWithCredentials(
-        email: 'custodian@campus.edu.ph',
-        password: 'password123',
-        fullName: 'Engr. Ramon',
-        courseDepartment: 'Labs',
-        role: UserRole.custodian,
-      );
-      final custodianId = container.read(labSlotProvider).currentUser!.id;
+        await controller.signUpWithCredentials(
+          email: 'custodian@campus.edu.ph',
+          password: 'password123',
+          fullName: 'Engr. Ramon',
+          courseDepartment: 'Labs',
+          role: UserRole.custodian,
+        );
+        final custodianId = container.read(labSlotProvider).currentUser!.id;
 
-      await controller.signUpWithCredentials(
-        email: 'student@campus.edu.ph',
-        password: 'password123',
-        fullName: 'Marco',
-        studentIdNumber: '654321',
-        courseDepartment: 'BSIT',
-        role: UserRole.student,
-      );
-      final studentId = container.read(labSlotProvider).currentUser!.id;
+        await controller.signUpWithCredentials(
+          email: 'student@campus.edu.ph',
+          password: 'password123',
+          fullName: 'Marco',
+          studentIdNumber: '654321',
+          courseDepartment: 'BSIT',
+          role: UserRole.student,
+        );
+        final studentId = container.read(labSlotProvider).currentUser!.id;
 
-      controller.switchActiveAccount(adminId);
-      expect(
-        controller
-            .addLabRoom(
-              code: 'LAB-X',
-              name: 'Test Lab',
-              buildingFloor: '2nd Floor',
-              initialStationsCount: 2,
-            )
-            .success,
-        isTrue,
-      );
-      final roomId = container.read(labSlotProvider).rooms.first.id;
+        controller.switchActiveAccount(adminId);
+        expect(
+          controller
+              .addLabRoom(
+                code: 'LAB-X',
+                name: 'Test Lab',
+                buildingFloor: '2nd Floor',
+                initialStationsCount: 2,
+              )
+              .success,
+          isTrue,
+        );
+        final roomId = container.read(labSlotProvider).rooms.first.id;
 
-      final updateRes = controller.updateLabRoom(
-        roomId: roomId,
-        code: 'LAB-X',
-        name: 'Renamed Lab',
-        buildingFloor: '4th Floor',
-        status: RoomStatus.open,
-      );
-      expect(updateRes.success, isTrue);
-      expect(container.read(labSlotProvider).rooms.first.name, 'Renamed Lab');
-      expect(
-        container.read(labSlotProvider).rooms.first.buildingFloor,
-        '4th Floor',
-      );
+        final updateRes = controller.updateLabRoom(
+          roomId: roomId,
+          code: 'LAB-X',
+          name: 'Renamed Lab',
+          buildingFloor: '4th Floor',
+          status: RoomStatus.open,
+        );
+        expect(updateRes.success, isTrue);
+        expect(container.read(labSlotProvider).rooms.first.name, 'Renamed Lab');
+        expect(
+          container.read(labSlotProvider).rooms.first.buildingFloor,
+          '4th Floor',
+        );
 
-      // Student reserves PC-01 and checks in -> cannot delete occupied PC or lab
-      controller.switchActiveAccount(studentId);
-      final pc1 = container
-          .read(labSlotProvider)
-          .stations
-          .firstWhere((s) => s.stationNumber == 'PC-01');
-      final pc2 = container
-          .read(labSlotProvider)
-          .stations
-          .firstWhere((s) => s.stationNumber == 'PC-02');
-      controller.reservePcStationSlot(
-        stationId: pc1.id,
-        durationHours: 1,
-        courseworkTag: 'Flutter',
-      );
-      final bookingId =
-          container.read(labSlotProvider).activeBookingForCurrentUser!.id;
+        // Student reserves PC-01 and checks in -> cannot delete occupied PC or lab
+        controller.switchActiveAccount(studentId);
+        final pc1 = container
+            .read(labSlotProvider)
+            .stations
+            .firstWhere((s) => s.stationNumber == 'PC-01');
+        final pc2 = container
+            .read(labSlotProvider)
+            .stations
+            .firstWhere((s) => s.stationNumber == 'PC-02');
+        controller.reservePcStationSlot(
+          stationId: pc1.id,
+          durationHours: 1,
+          courseworkTag: 'Flutter',
+        );
+        final bookingId = container
+            .read(labSlotProvider)
+            .activeBookingForCurrentUser!
+            .id;
 
-      controller.switchActiveAccount(custodianId);
-      controller.processStudentCheckIn(bookingId: bookingId);
+        controller.switchActiveAccount(custodianId);
+        controller.processStudentCheckIn(bookingId: bookingId);
 
-      controller.switchActiveAccount(adminId);
-      expect(controller.deletePcStation(pc1.id).success, isFalse);
-      expect(controller.deleteLabRoom(roomId).success, isFalse);
+        controller.switchActiveAccount(adminId);
+        expect(controller.deletePcStation(pc1.id).success, isFalse);
+        expect(controller.deleteLabRoom(roomId).success, isFalse);
 
-      // Available PC-02 can be deleted and syncs totalCapacity 2 -> 1
-      expect(controller.deletePcStation(pc2.id).success, isTrue);
-      expect(container.read(labSlotProvider).rooms.first.totalCapacity, 1);
+        // Available PC-02 can be deleted and syncs totalCapacity 2 -> 1
+        expect(controller.deletePcStation(pc2.id).success, isTrue);
+        expect(container.read(labSlotProvider).rooms.first.totalCapacity, 1);
 
-      // After student checks out, lab can be removed cleanly
-      controller.switchActiveAccount(custodianId);
-      controller.processStudentCheckOut(bookingId);
-      controller.switchActiveAccount(adminId);
-      expect(controller.deleteLabRoom(roomId).success, isTrue);
-      expect(container.read(labSlotProvider).rooms, isEmpty);
-      expect(container.read(labSlotProvider).stations, isEmpty);
-    });
+        // After student checks out, lab can be removed cleanly
+        controller.switchActiveAccount(custodianId);
+        controller.processStudentCheckOut(bookingId);
+        controller.switchActiveAccount(adminId);
+        expect(controller.deleteLabRoom(roomId).success, isTrue);
+        expect(container.read(labSlotProvider).rooms, isEmpty);
+        expect(container.read(labSlotProvider).stations, isEmpty);
+      },
+    );
   });
 
   testWidgets(
@@ -566,12 +571,15 @@ void main() {
       expect(find.text('Admin'), findsOneWidget);
       expect(find.text('Dr. Elena'), findsNothing);
       expect(find.byKey(const Key('actor-switcher-menu')), findsNothing);
-      expect(find.byKey(const Key('notifications-bell-button')), findsOneWidget);
+      expect(
+        find.byKey(const Key('notifications-bell-button')),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const Key('header-profile-avatar-button')),
         findsOneWidget,
       );
-      expect(find.text('Lab Inventory'), findsOneWidget);
+      expect(find.text('Inventory'), findsOneWidget);
       expect(find.text('Users'), findsOneWidget);
       expect(find.text('Reports'), findsOneWidget);
       expect(find.text('Profile'), findsOneWidget);
@@ -584,7 +592,9 @@ void main() {
           .pop();
       await tester.pumpAndSettle();
 
-      // Create COMLAB-1 as Admin
+      // Create COMLAB-1 as Admin via "+ Add lab" bottom sheet
+      await tester.tap(find.byKey(const Key('admin-open-add-lab-button')));
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const Key('admin-room-code-field')),
         'COMLAB-1',
@@ -615,9 +625,7 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.ensureVisible(
-        find.byKey(const Key('admin-edit-pc-PC-01')),
-      );
+      await tester.ensureVisible(find.byKey(const Key('admin-edit-pc-PC-01')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('admin-edit-pc-PC-01')), findsOneWidget);
       expect(find.byKey(const Key('admin-delete-pc-PC-01')), findsOneWidget);
@@ -637,9 +645,7 @@ void main() {
       expect(find.textContaining('ComLab 1 - Updated'), findsWidgets);
 
       // Check Users & Reports tabs on 360px phone
-      ScaffoldMessenger.of(
-        tester.element(find.text('Users')),
-      ).clearSnackBars();
+      ScaffoldMessenger.of(tester.element(find.text('Users'))).clearSnackBars();
       await tester.pumpAndSettle();
       await tester.tap(find.text('Users'));
       await tester.pumpAndSettle();
@@ -649,9 +655,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('report-validation-banner')), findsOneWidget);
 
-      // Open Profile tab -> Sign out and register Student with 6-digit ID
+      // Open Admin Profile tab -> verify Administrator sections -> Sign out and register Student
       await tester.tap(find.byKey(const Key('nav-tab-profile')));
       await tester.pumpAndSettle();
+      expect(find.text('Administrator information'), findsOneWidget);
+      expect(find.text('Administrative scope'), findsOneWidget);
+      expect(find.text('Protected account'), findsOneWidget);
       ScaffoldMessenger.of(
         tester.element(find.byKey(const Key('sign-out-button'))),
       ).clearSnackBars();
@@ -760,10 +769,7 @@ void main() {
       await tester.tap(find.byKey(const Key('create-ticket-submit-button')));
       await tester.pumpAndSettle();
 
-      expect(
-        find.byKey(const Key('student-chat-station-tag')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const Key('student-chat-station-tag')), findsOneWidget);
       await tester.enterText(
         find.byKey(const Key('student-chat-input')),
         'Also need emulator admin privileges',
@@ -842,9 +848,9 @@ void main() {
       await tester.pumpAndSettle();
 
       // Inside Custodian view with 4 tabs + Pending/Seated segmented switcher
-      expect(find.text('Check-In'), findsOneWidget);
+      expect(find.text('Check-in'), findsOneWidget);
       expect(find.text('Maintenance'), findsOneWidget);
-      expect(find.text('Help Inbox'), findsOneWidget);
+      expect(find.text('Inbox'), findsOneWidget);
       expect(find.text('Profile'), findsOneWidget);
       expect(
         find.byKey(const Key('custodian-open-qr-scanner-button')),
@@ -854,7 +860,7 @@ void main() {
         find.byKey(const Key('custodian-desk-segment-toggle')),
         findsOneWidget,
       );
-      await tester.tap(find.textContaining('Seated ('));
+      await tester.tap(find.text('Seated'));
       await tester.pumpAndSettle();
       expect(
         find.text('No active checked-in workstation sessions right now.'),
@@ -877,7 +883,9 @@ void main() {
           .read(labSlotProvider)
           .stations
           .firstWhere((s) => s.stationNumber == 'PC-02');
-      container.read(labSlotProvider.notifier).reportDefectivePcStation(
+      container
+          .read(labSlotProvider.notifier)
+          .reportDefectivePcStation(
             stationId: pc2.id,
             issueCategory: 'No Network / Internet',
             description: 'Ethernet port loose',
@@ -885,7 +893,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(container.read(labSlotProvider).unreadCustodianThreadsCount, 1);
-      await tester.tap(find.text('Help Inbox'));
+      await tester.tap(find.text('Inbox'));
       await tester.pumpAndSettle();
       // Messenger inbox list renders search, Active/History switcher, problem filter & Marco's ticket
       expect(
@@ -917,16 +925,19 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('custodian-chat-back-button')));
       await tester.pumpAndSettle();
-      await tester.tap(find.textContaining('History (1)'));
+      await tester.tap(find.byKey(const Key('custodian-inbox-history-tab')));
       await tester.pumpAndSettle();
       expect(
         find.byKey(Key('custodian-ticket-tile-$marcoTicketId')),
         findsOneWidget,
       );
 
-      // Sign back into Admin (Elena) via Profile tab sign-out and check Flagged PCs panel
+      // Verify Custodian staff profile sections -> Sign back into Admin (Elena)
       await tester.tap(find.byKey(const Key('nav-tab-profile')));
       await tester.pumpAndSettle();
+      expect(find.text('Staff information'), findsOneWidget);
+      expect(find.text('Work assignment'), findsOneWidget);
+      expect(find.text('Full staff access'), findsOneWidget);
       ScaffoldMessenger.of(
         tester.element(find.byKey(const Key('sign-out-button'))),
       ).clearSnackBars();
@@ -955,9 +966,7 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(1280, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      await tester.pumpWidget(
-        const ProviderScope(child: LabSlotApp()),
-      );
+      await tester.pumpWidget(const ProviderScope(child: LabSlotApp()));
       await tester.pumpAndSettle();
 
       final container = ProviderScope.containerOf(
@@ -1112,45 +1121,42 @@ void main() {
     },
   );
 
-  test(
-    'Architecture & Credential Safety: Zero hardcoded credentials and clean repository providers',
-    () {
-      expect(SupabaseConfig.supabaseUrl, isEmpty);
-      expect(SupabaseConfig.supabaseAnonKey, isEmpty);
-      expect(SupabaseConfig.isConfigured, isFalse);
+  test('Architecture & Credential Safety: Zero hardcoded credentials and clean repository providers', () {
+    expect(SupabaseConfig.supabaseUrl, isEmpty);
+    expect(SupabaseConfig.supabaseAnonKey, isEmpty);
+    expect(SupabaseConfig.isConfigured, isFalse);
 
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
 
-      final repo = container.read(labSlotRepositoryProvider);
-      final localPrefs = container.read(localPreferencesRepositoryProvider);
-      expect(repo.isLiveConnected, isFalse);
-      expect(localPrefs, isA<LocalPreferencesRepository>());
+    final repo = container.read(labSlotRepositoryProvider);
+    final localPrefs = container.read(localPreferencesRepositoryProvider);
+    expect(repo.isLiveConnected, isFalse);
+    expect(localPrefs, isA<LocalPreferencesRepository>());
 
-      const loadingState = LabSlotState(
-        currentUser: UserProfile(
-          id: 'u1',
-          email: 's@campus.edu.ph',
-          fullName: 'Student',
-          role: UserRole.student,
-          courseDepartment: 'BSIT',
-        ),
-        users: [],
-        rooms: [],
-        stations: [],
-        bookings: [],
-        maintenanceTickets: [],
-        chatMessages: [],
-        auditLogs: [],
-        selectedRoomId: '',
-        selectedSoftwareFilters: {},
-        hasCompletedInitialSync: false,
-      );
-      expect(loadingState.isInitialLoading, isTrue);
-      expect(
-        loadingState.copyWith(hasCompletedInitialSync: true).isInitialLoading,
-        isFalse,
-      );
-    },
-  );
+    const loadingState = LabSlotState(
+      currentUser: UserProfile(
+        id: 'u1',
+        email: 's@campus.edu.ph',
+        fullName: 'Student',
+        role: UserRole.student,
+        courseDepartment: 'BSIT',
+      ),
+      users: [],
+      rooms: [],
+      stations: [],
+      bookings: [],
+      maintenanceTickets: [],
+      chatMessages: [],
+      auditLogs: [],
+      selectedRoomId: '',
+      selectedSoftwareFilters: {},
+      hasCompletedInitialSync: false,
+    );
+    expect(loadingState.isInitialLoading, isTrue);
+    expect(
+      loadingState.copyWith(hasCompletedInitialSync: true).isInitialLoading,
+      isFalse,
+    );
+  });
 }
