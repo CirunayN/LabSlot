@@ -505,16 +505,19 @@ void main() {
       );
       expect(find.textContaining('Design 2'), findsNothing);
 
-      // Switch to Create Account: Account Role dropdown is removed; Course, Email Address & Confirm Password are shown
+      // Switch to Create Account: Account Role dropdown is removed; Course, Year Level, Email Address & Confirm Password are shown
       await tester.tap(find.text('Create Account'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('signup-role-dropdown')), findsNothing);
       expect(find.byKey(const Key('signup-id-field')), findsOneWidget);
+      expect(find.byKey(const Key('signup-yearlevel-dropdown')), findsOneWidget);
+      expect(find.textContaining('556466'), findsNothing);
       expect(
         find.byKey(const Key('signup-confirm-password-field')),
         findsOneWidget,
       );
       expect(find.text('Course'), findsOneWidget);
+      expect(find.text('Year Level'), findsOneWidget);
       expect(find.text('Email Address'), findsOneWidget);
 
       // Register Dr. Elena without entering a Student ID (optional)
@@ -583,6 +586,7 @@ void main() {
       expect(find.text('Users'), findsOneWidget);
       expect(find.text('Reports'), findsOneWidget);
       expect(find.text('Profile'), findsOneWidget);
+      expect(find.text('Lab inventory'), findsNothing);
 
       // Open Notifications & Live Sync sheet from top bell button
       await tester.tap(find.byKey(const Key('notifications-bell-button')));
@@ -649,10 +653,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Users'));
       await tester.pumpAndSettle();
+      expect(find.text('User management'), findsNothing);
       expect(find.text('ACTIVE'), findsWidgets);
 
       await tester.tap(find.text('Reports'));
       await tester.pumpAndSettle();
+      expect(find.text('Analytics & reports'), findsNothing);
       expect(find.byKey(const Key('report-validation-banner')), findsOneWidget);
 
       // Open Admin Profile tab -> verify Administrator sections -> Sign out and register Student
@@ -680,6 +686,13 @@ void main() {
         find.byKey(const Key('signup-id-field')),
         '543210',
       );
+      await tester.ensureVisible(
+        find.byKey(const Key('signup-yearlevel-dropdown')),
+      );
+      await tester.tap(find.byKey(const Key('signup-yearlevel-dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('3rd Year').last);
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const Key('signup-email-field')),
         'marco@campus.edu.ph',
@@ -847,11 +860,12 @@ void main() {
           .updateUserRole(ramonId, UserRole.custodian);
       await tester.pumpAndSettle();
 
-      // Inside Custodian view with 4 tabs + Pending/Seated segmented switcher
+      // Inside Custodian view with 4 tabs + Pending/Seated segmented switcher (no header title blocks)
       expect(find.text('Check-in'), findsOneWidget);
       expect(find.text('Maintenance'), findsOneWidget);
       expect(find.text('Inbox'), findsOneWidget);
       expect(find.text('Profile'), findsOneWidget);
+      expect(find.text('Check-in desk'), findsNothing);
       expect(
         find.byKey(const Key('custodian-open-qr-scanner-button')),
         findsOneWidget,
@@ -869,6 +883,7 @@ void main() {
 
       await tester.tap(find.text('Maintenance'));
       await tester.pumpAndSettle();
+      expect(find.text('Rooms & maintenance'), findsNothing);
       await tester.ensureVisible(
         find.byKey(const Key('custodian-flag-defect-button')),
       );
@@ -895,6 +910,7 @@ void main() {
       expect(container.read(labSlotProvider).unreadCustodianThreadsCount, 1);
       await tester.tap(find.text('Inbox'));
       await tester.pumpAndSettle();
+      expect(find.text('Help inbox'), findsNothing);
       // Messenger inbox list renders search, Active/History switcher, problem filter & Marco's ticket
       expect(
         find.byKey(const Key('custodian-inbox-search-field')),
@@ -979,7 +995,7 @@ void main() {
         email: 'marco@campus.edu.ph',
         password: 'oldpassword1',
         fullName: 'Marco Santos',
-        studentIdNumber: '556466',
+        studentIdNumber: '654321',
         courseDepartment: 'BSIT',
         role: UserRole.student,
       );
@@ -1005,7 +1021,7 @@ void main() {
       // Pre-fill login field with Student ID and open Forgot Password dialog
       await tester.enterText(
         find.byKey(const Key('login-email-field')),
-        '556466',
+        '654321',
       );
       await tester.tap(find.byKey(const Key('forgot-password-button')));
       await tester.pumpAndSettle();
@@ -1031,7 +1047,7 @@ void main() {
       // Request OTP reset code using valid 6-digit Student ID -> advances to Step 2 with masked email
       await tester.enterText(
         find.byKey(const Key('forgot-password-identifier-field')),
-        '556466',
+        '654321',
       );
       await tester.tap(find.byKey(const Key('forgot-password-submit-button')));
       await tester.pump();
@@ -1104,13 +1120,13 @@ void main() {
 
       // Old password is rejected; new password signs Marco in
       final oldLogin = await ctrl.signInWithCredentials(
-        identifier: '556466',
+        identifier: '654321',
         password: 'oldpassword1',
       );
       expect(oldLogin.success, isFalse);
 
       final newLogin = await ctrl.signInWithCredentials(
-        identifier: '556466',
+        identifier: '654321',
         password: 'newpass2026',
       );
       expect(newLogin.success, isTrue);
@@ -1231,7 +1247,7 @@ void main() {
         email: 'marco@campus.edu.ph',
         password: 'password123',
         fullName: 'Marco Santos',
-        studentIdNumber: '556466',
+        studentIdNumber: '654321',
         courseDepartment: 'BSIT',
         role: UserRole.student,
       );
