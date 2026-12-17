@@ -987,10 +987,7 @@ class LabSlotController extends Notifier<LabSlotState> {
           resolvedEmail = lookedUpEmail.toLowerCase();
         }
 
-        await _repo.requestPasswordResetEmail(
-          email: resolvedEmail,
-          redirectTo: SupabaseConfig.passwordResetRedirectUrl,
-        );
+        await _repo.requestPasswordResetEmail(email: resolvedEmail);
 
         _pendingOtpTargetEmail = resolvedEmail;
         _pendingOtpIdentifier = trimmedInput.toLowerCase();
@@ -1409,7 +1406,7 @@ class LabSlotController extends Notifier<LabSlotState> {
     if (role == UserRole.student && hasStudentId) {
       if (!_sixDigitStudentIdRegex.hasMatch(cleanIdNum)) {
         return const ActionResult.err(
-          'Student ID must be exactly 6 numeric digits (e.g., 123456) or left blank.',
+          'Student ID must be exactly 6 numeric digits or left blank.',
         );
       }
     }
@@ -1608,7 +1605,7 @@ class LabSlotController extends Notifier<LabSlotState> {
     if (viewer.role == UserRole.student && hasId) {
       if (!_sixDigitStudentIdRegex.hasMatch(cleanId)) {
         return const ActionResult.err(
-          'Student ID must be exactly 6 numeric digits (e.g., 556466) or left blank.',
+          'Student ID must be exactly 6 numeric digits or left blank.',
         );
       }
       final duplicateLocal = state.users.any(

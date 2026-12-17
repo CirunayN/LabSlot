@@ -759,7 +759,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                           color: AppTheme.textPrimary,
                         ),
                         decoration: const InputDecoration(
-                          hintText: '6-digit Student ID (e.g., 556466)',
+                          hintText: 'Enter 6-digit Student ID',
                           counterText: '',
                         ),
                       ),

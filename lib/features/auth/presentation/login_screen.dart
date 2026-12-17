@@ -30,6 +30,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _obscureConfirmPassword = true;
   bool _showConfirmErrorOnEmpty = false;
   bool _isLoading = false;
+  String _selectedYearLevel = UserProfile.supportedYearLevels.first;
 
   @override
   void initState() {
@@ -138,6 +139,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     final ActionResult res;
     if (wasSignUp) {
+      final rawCourse = _departmentController.text.trim();
+      final baseCourse = rawCourse.isEmpty
+          ? 'BS Information Technology'
+          : rawCourse;
+      final alreadyHasYear = UserProfile.supportedYearLevels.any(
+        (yl) => baseCourse.toLowerCase().endsWith(yl.toLowerCase()),
+      );
+      final combinedCourseDept = alreadyHasYear
+          ? baseCourse
+          : '$baseCourse · $_selectedYearLevel';
+
       res = await controller.signUpWithCredentials(
         email: _emailController.text,
         password: _passwordController.text,
@@ -145,7 +157,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         studentIdNumber: _studentIdController.text.trim().isEmpty
             ? null
             : _studentIdController.text.trim(),
-        courseDepartment: _departmentController.text,
+        courseDepartment: combinedCourseDept,
         role: UserRole.student,
       );
     } else {
@@ -313,7 +325,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               autofillHints: const [],
                               decoration: const InputDecoration(
                                 labelText: 'Student ID (Optional)',
-                                hintText: 'Enter 6-digit ID (e.g., 556466)',
+                                hintText: 'Enter 6-digit Student ID',
                                 prefixIcon: Icon(Icons.badge_outlined),
                                 counterText: '',
                               ),
@@ -325,10 +337,34 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               autofillHints: const [],
                               decoration: const InputDecoration(
                                 labelText: 'Course',
-                                hintText:
-                                    'Enter your course (e.g., BSIT - 3rd Year)',
+                                hintText: 'Enter your course or program',
                                 prefixIcon: Icon(Icons.school_outlined),
                               ),
+                            ),
+                            const SizedBox(height: 14),
+                            DropdownButtonFormField<String>(
+                              key: const Key('signup-yearlevel-dropdown'),
+                              initialValue: _selectedYearLevel,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Year Level',
+                                prefixIcon: Icon(
+                                  Icons.calendar_today_outlined,
+                                ),
+                              ),
+                              items: [
+                                for (final yl
+                                    in UserProfile.supportedYearLevels)
+                                  DropdownMenuItem<String>(
+                                    value: yl,
+                                    child: Text(yl),
+                                  ),
+                              ],
+                              onChanged: (value) {
+                                if (value != null) {
+                                  setState(() => _selectedYearLevel = value);
+                                }
+                              },
                             ),
                             const SizedBox(height: 14),
                             TextField(
@@ -350,7 +386,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               autofillHints: const [],
                               decoration: const InputDecoration(
                                 labelText: 'Email or 6-Digit Student ID',
-                                hintText: 'e.g., 556466 or student@campus.edu',
+                                hintText:
+                                    'Enter your email or 6-digit Student ID',
                                 prefixIcon: Icon(Icons.person_outline_rounded),
                               ),
                             ),
@@ -730,7 +767,7 @@ class _ForgotPasswordDialogState extends ConsumerState<_ForgotPasswordDialog> {
                   onSubmitted: (_) => _submitResetRequest(),
                   decoration: const InputDecoration(
                     labelText: 'Email or 6-Digit Student ID',
-                    hintText: 'e.g., 556466 or student@campus.edu',
+                    hintText: 'Enter your email or 6-digit Student ID',
                     prefixIcon: Icon(Icons.person_outline_rounded),
                   ),
                 ),
