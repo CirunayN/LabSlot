@@ -961,7 +961,7 @@ void main() {
   );
 
   testWidgets(
-    'Forgot Password Flow: Request via Email/6-Digit ID -> ResetPasswordScreen -> Sign In with New Password',
+    'Forgot Password OTP Code Flow: Request via 6-Digit ID -> Verify OTP Code -> ResetPasswordScreen -> Sign In with New Password',
     (WidgetTester tester) async {
       await tester.binding.setSurfaceSize(const Size(1280, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1028,31 +1028,40 @@ void main() {
         findsOneWidget,
       );
 
-      // Request reset using valid 6-digit Student ID -> shows masked email confirmation
+      // Request OTP reset code using valid 6-digit Student ID -> advances to Step 2 with masked email
       await tester.enterText(
         find.byKey(const Key('forgot-password-identifier-field')),
         '556466',
       );
       await tester.tap(find.byKey(const Key('forgot-password-submit-button')));
       await tester.pump();
+      expect(find.text('Enter Verification Code'), findsOneWidget);
       expect(
         find.byKey(const Key('forgot-password-success-banner')),
         findsOneWidget,
       );
       expect(find.textContaining('ma***@campus.edu.ph'), findsOneWidget);
       expect(find.textContaining('Resend ('), findsOneWidget);
+      expect(find.byKey(const Key('forgot-password-otp-field')), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('forgot-password-close-button')));
-      await tester.pumpAndSettle();
-
-      // Custodian email reset also works directly via controller
-      final custodianReset = await ctrl.requestPasswordReset(
-        identifier: 'custodian@campus.edu.ph',
+      // Wrong OTP code is rejected cleanly inside the dialog
+      await tester.enterText(
+        find.byKey(const Key('forgot-password-otp-field')),
+        '000000',
       );
-      expect(custodianReset.success, isTrue);
+      await tester.tap(find.byKey(const Key('forgot-password-verify-button')));
+      await tester.pump();
+      expect(
+        find.byKey(const Key('forgot-password-error-banner')),
+        findsOneWidget,
+      );
 
-      // Simulate deep link returning to app in password recovery mode
-      ctrl.enterPasswordRecoveryForTesting('marco@campus.edu.ph');
+      // Valid OTP code closes dialog and opens ResetPasswordScreen automatically
+      await tester.enterText(
+        find.byKey(const Key('forgot-password-otp-field')),
+        LabSlotController.offlineTestResetCode,
+      );
+      await tester.tap(find.byKey(const Key('forgot-password-verify-button')));
       await tester.pumpAndSettle();
 
       expect(find.text('Set New Password'), findsOneWidget);
@@ -1110,14 +1119,178 @@ void main() {
         'Marco Santos',
       );
 
-      // Cancel recovery mode returns cleanly to LoginScreen
+      // Custodian email OTP reset also works end-to-end + Cancel recovery returns cleanly
       ctrl.signOut();
-      ctrl.enterPasswordRecoveryForTesting('custodian@campus.edu.ph');
+      final custodianReset = await ctrl.requestPasswordReset(
+        identifier: 'custodian@campus.edu.ph',
+      );
+      expect(custodianReset.success, isTrue);
+      final custodianVerify = await ctrl.verifyPasswordResetCode(
+        identifier: 'custodian@campus.edu.ph',
+        code: LabSlotController.offlineTestResetCode,
+      );
+      expect(custodianVerify.success, isTrue);
       await tester.pumpAndSettle();
       expect(find.text('Set New Password'), findsOneWidget);
       await tester.tap(find.byKey(const Key('reset-cancel-button')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('sign-in-button')), findsOneWidget);
+    },
+  );
+
+  test(
+    'System Bug Audit Regressions: Defect quarantine penalty exemption, copyWith preservation, open-room KPIs, natural PC sort, HH:mm validation, and Admin self-demotion guard',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final ctrl = container.read(labSlotProvider.notifier);
+
+      await ctrl.signUpWithCredentials(
+        email: 'admin@campus.edu.ph',
+        password: 'password123',
+        fullName: 'Dr. Elena',
+        courseDepartment: 'ITS',
+        role: UserRole.admin,
+      );
+      final adminId = container.read(labSlotProvider).currentUser!.id;
+
+      // BUG-10: Admin cannot self-demote or remove the last System Administrator
+      final selfDemote = ctrl.updateUserRole(adminId, UserRole.student);
+      expect(selfDemote.success, isFalse);
+      expect(
+        container.read(labSlotProvider).currentUser!.role,
+        UserRole.admin,
+      );
+
+      ctrl.addLabRoom(
+        code: 'COMLAB-1',
+        name: 'Google Lab',
+        buildingFloor: '3rd Floor',
+        initialStationsCount: 2,
+      );
+      final room = container.read(labSlotProvider).rooms.first;
+
+      // BUG-11: Natural numeric sorting puts PC-2 before PC-10
+      ctrl.addOrUpdatePcStation(
+        roomId: room.id,
+        stationNumber: 'PC-10',
+        cpu: 'Intel Core i7',
+        ramGb: 32,
+        gpu: 'RTX 3060',
+        installedSoftware: const ['Flutter'],
+      );
+      ctrl.addOrUpdatePcStation(
+        roomId: room.id,
+        stationNumber: 'PC-2',
+        cpu: 'Intel Core i7',
+        ramGb: 32,
+        gpu: 'RTX 3060',
+        installedSoftware: const ['Flutter'],
+      );
+      final sortedNums = container
+          .read(labSlotProvider)
+          .stationsForRoom(room.id, applyFilters: false)
+          .map((s) => s.stationNumber)
+          .toList();
+      expect(sortedNums.indexOf('PC-2') < sortedNums.indexOf('PC-10'), isTrue);
+
+      // BUG-11: Invalid HH:mm or close <= open is rejected
+      expect(
+        ctrl
+            .updateLabRoom(
+              roomId: room.id,
+              code: room.code,
+              name: room.name,
+              buildingFloor: room.buildingFloor,
+              status: RoomStatus.open,
+              openTime: '19:00',
+              closeTime: '07:30',
+            )
+            .success,
+        isFalse,
+      );
+
+      // BUG-09: Closed / Class-in-Session rooms do not inflate availableStationsNowCount
+      expect(container.read(labSlotProvider).availableStationsNowCount, 4);
+      ctrl.updateRoomAvailability(
+        roomId: room.id,
+        newStatus: RoomStatus.closed,
+        subjectNote: 'Maintenance',
+      );
+      expect(container.read(labSlotProvider).availableStationsNowCount, 0);
+      ctrl.updateRoomAvailability(
+        roomId: room.id,
+        newStatus: RoomStatus.open,
+        subjectNote: 'Open Lab',
+      );
+      expect(container.read(labSlotProvider).availableStationsNowCount, 4);
+
+      // BUG-06 & BUG-07: Quarantining a PC with a pending reservation cancels booking with 0 strikes,
+      // and updating PC specs via copyWith preserves defectCategory and defectNotes
+      await ctrl.signUpWithCredentials(
+        email: 'marco@campus.edu.ph',
+        password: 'password123',
+        fullName: 'Marco Santos',
+        studentIdNumber: '556466',
+        courseDepartment: 'BSIT',
+        role: UserRole.student,
+      );
+      final marcoId = container.read(labSlotProvider).currentUser!.id;
+      final pc1 = container
+          .read(labSlotProvider)
+          .stations
+          .firstWhere((s) => s.stationNumber == 'PC-01');
+
+      expect(
+        ctrl
+            .reservePcStationSlot(
+              stationId: pc1.id,
+              durationHours: 1,
+              courseworkTag: 'Flutter',
+            )
+            .success,
+        isTrue,
+      );
+      expect(
+        container.read(labSlotProvider).activeBookingForCurrentUser,
+        isNotNull,
+      );
+
+      ctrl.switchActiveAccount(adminId);
+      final defectRes = ctrl.reportDefectivePcStation(
+        stationId: pc1.id,
+        issueCategory: 'Display Blank',
+        description: 'HDMI cable damaged',
+      );
+      expect(defectRes.success, isTrue);
+
+      final marcoAfterQuarantine = container
+          .read(labSlotProvider)
+          .users
+          .firstWhere((u) => u.id == marcoId);
+      expect(marcoAfterQuarantine.strikeCount, 0);
+      final cancelledBooking = container
+          .read(labSlotProvider)
+          .bookings
+          .firstWhere((b) => b.studentId == marcoId);
+      expect(cancelledBooking.status, BookingStatus.cancelled);
+
+      // Edit specs on quarantined PC-01 -> defectCategory & defectNotes stay intact!
+      ctrl.addOrUpdatePcStation(
+        roomId: room.id,
+        stationNumber: 'PC-01',
+        cpu: 'Intel Core i9',
+        ramGb: 64,
+        gpu: 'RTX 4070',
+        installedSoftware: const ['Flutter', 'Docker'],
+      );
+      final updatedPc1 = container
+          .read(labSlotProvider)
+          .stations
+          .firstWhere((s) => s.id == pc1.id);
+      expect(updatedPc1.isDefective, isTrue);
+      expect(updatedPc1.defectCategory, 'Display Blank');
+      expect(updatedPc1.defectNotes, 'HDMI cable damaged');
     },
   );
 
