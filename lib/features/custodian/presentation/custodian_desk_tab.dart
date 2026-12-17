@@ -28,13 +28,6 @@ class _CustodianDeskTabState extends ConsumerState<CustodianDeskTab> {
     super.dispose();
   }
 
-  String _shiftEyebrow() {
-    final hour = DateTime.now().hour;
-    if (hour < 12) return 'TODAY · MORNING SHIFT';
-    if (hour < 17) return 'TODAY · AFTERNOON SHIFT';
-    return 'TODAY · EVENING SHIFT';
-  }
-
   String _roomCodeFor(Booking b, List<LabRoom> rooms) {
     for (final r in rooms) {
       if (r.id == b.roomId) return r.code;
@@ -539,103 +532,69 @@ class _CustodianDeskTabState extends ConsumerState<CustodianDeskTab> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 1. Global Search Pill
-              Container(
-                decoration: AppTheme.bentoCard(radius: 18),
-                child: TextField(
-                  key: const Key('custodian-qr-search-field'),
-                  controller: _searchCodeController,
-                  autofillHints: const [],
-                  onChanged: (v) => setState(() => _searchQuery = v.trim()),
-                  style: const TextStyle(
-                    fontSize: 13.8,
-                    fontWeight: FontWeight.w500,
-                    color: AppTheme.textPrimary,
-                  ),
-                  decoration: InputDecoration(
-                    filled: true,
-                    fillColor: Colors.white,
-                    hintText: 'Search labs, software, or PC...',
-                    prefixIcon: const Icon(
-                      Icons.search_rounded,
-                      size: 20,
-                      color: AppTheme.textMuted,
-                    ),
-                    suffixIcon: _searchQuery.isNotEmpty
-                        ? IconButton(
-                            tooltip: 'Clear search',
-                            onPressed: () {
-                              _searchCodeController.clear();
-                              setState(() => _searchQuery = '');
-                            },
-                            icon: const Icon(Icons.close_rounded, size: 18),
-                          )
-                        : null,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 14,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(18),
-                      borderSide: BorderSide.none,
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(18),
-                      borderSide: BorderSide.none,
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(18),
-                      borderSide: const BorderSide(
-                        color: AppTheme.custodianTeal,
-                        width: 1.5,
+              // 1. Global Search Pill + Emerald Scan Button
+              Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      decoration: AppTheme.bentoCard(radius: 18),
+                      child: TextField(
+                        key: const Key('custodian-qr-search-field'),
+                        controller: _searchCodeController,
+                        autofillHints: const [],
+                        onChanged: (v) =>
+                            setState(() => _searchQuery = v.trim()),
+                        style: const TextStyle(
+                          fontSize: 13.8,
+                          fontWeight: FontWeight.w500,
+                          color: AppTheme.textPrimary,
+                        ),
+                        decoration: InputDecoration(
+                          filled: true,
+                          fillColor: Colors.white,
+                          hintText: 'Search labs, software, or PC...',
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            size: 20,
+                            color: AppTheme.textMuted,
+                          ),
+                          suffixIcon: _searchQuery.isNotEmpty
+                              ? IconButton(
+                                  tooltip: 'Clear search',
+                                  onPressed: () {
+                                    _searchCodeController.clear();
+                                    setState(() => _searchQuery = '');
+                                  },
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 18,
+                                  ),
+                                )
+                              : null,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 14,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(18),
+                            borderSide: BorderSide.none,
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(18),
+                            borderSide: BorderSide.none,
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(18),
+                            borderSide: const BorderSide(
+                              color: AppTheme.custodianTeal,
+                              width: 1.5,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ),
-
-              const SizedBox(height: 20),
-
-              // 2. Shift Eyebrow + Check-in Desk Title + Emerald Scan Button
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _shiftEyebrow(),
-                          style: const TextStyle(
-                            fontSize: 11.2,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.7,
-                            color: AppTheme.primaryBlue,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Check-in desk',
-                          style: TextStyle(
-                            fontSize: isPhone ? 26 : 30,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.8,
-                            color: AppTheme.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          'Verify reservations and assign students to their workstations.',
-                          style: TextStyle(
-                            fontSize: 13.3,
-                            height: 1.4,
-                            color: AppTheme.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
                   ElevatedButton.icon(
                     key: const Key('custodian-open-qr-scanner-button'),
                     style: ElevatedButton.styleFrom(
@@ -644,7 +603,7 @@ class _CustodianDeskTabState extends ConsumerState<CustodianDeskTab> {
                       elevation: 0,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 16,
-                        vertical: 13,
+                        vertical: 14,
                       ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(15),

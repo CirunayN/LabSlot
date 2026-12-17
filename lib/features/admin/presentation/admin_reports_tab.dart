@@ -330,65 +330,7 @@ class _AdminAccreditationReportsTabState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 1. Header
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    margin: const EdgeInsets.only(top: 4),
-                    decoration: BoxDecoration(
-                      color: AppTheme.violetSoft,
-                      borderRadius: BorderRadius.circular(15),
-                    ),
-                    child: const Icon(
-                      Icons.calendar_today_outlined,
-                      color: AppTheme.primaryBlue,
-                      size: 22,
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'INSIGHTS & COMPLIANCE',
-                          style: TextStyle(
-                            fontSize: 11.2,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.7,
-                            color: AppTheme.primaryBlue,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Analytics & reports',
-                          style: TextStyle(
-                            fontSize: isPhone ? 25 : 29,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.8,
-                            color: AppTheme.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'Monitor utilization and review system activity.',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: AppTheme.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 18),
-
-              // 2. Scope, Date Range & Export Bento Card (matching Admin Image 5)
+              // 1. Scope, Date Range & Export Bento Card (matching Admin Image 5)
               Container(
                 width: double.infinity,
                 padding: EdgeInsets.all(isPhone ? 18 : 22),

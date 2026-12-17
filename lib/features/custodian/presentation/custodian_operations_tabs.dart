@@ -383,38 +383,7 @@ class CustodianRoomsAndMaintenanceTab extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 1. Header
-              const Text(
-                'FACILITY OPERATIONS',
-                style: TextStyle(
-                  fontSize: 11.2,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.7,
-                  color: AppTheme.primaryBlue,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Rooms & maintenance',
-                style: TextStyle(
-                  fontSize: isPhone ? 26 : 30,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.8,
-                  color: AppTheme.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Manage room availability and resolve workstation issues.',
-                style: TextStyle(
-                  fontSize: 13.3,
-                  color: AppTheme.textSecondary,
-                ),
-              ),
-
-              const SizedBox(height: 18),
-
-              // 2. 2-Column KPI Strip (Managed rooms | Open issues)
+              // 1. 2-Column KPI Strip (Managed rooms | Open issues)
               Row(
                 children: [
                   Expanded(
@@ -1397,102 +1366,65 @@ class _CustodianHelpDeskInboxTabState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 1. Header + Teal '+' Action Button
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'STUDENT SUPPORT',
-                    style: TextStyle(
-                      fontSize: 11.2,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.7,
-                      color: AppTheme.primaryBlue,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Help inbox',
-                    style: TextStyle(
-                      fontSize: isPhone ? 26 : 30,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.8,
-                      color: AppTheme.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Review questions and resolve active student concerns.',
-                    style: TextStyle(
-                      fontSize: 13.3,
-                      color: AppTheme.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            InkWell(
-              key: const Key('custodian-inbox-plus-button'),
-              borderRadius: BorderRadius.circular(14),
-              onTap: () => _showInboxQuickActionsSheet(state),
-              child: Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: AppTheme.custodianTeal,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: const Icon(
-                  Icons.add_rounded,
-                  color: Colors.white,
-                  size: 22,
-                ),
-              ),
-            ),
-          ],
-        ),
-
-        const SizedBox(height: 18),
-
-        // 2. Combined Search + Active/History Bento Card
+        // 1. Combined Search + '+' Quick Action + Active/History Bento Card
         Container(
           padding: const EdgeInsets.all(14),
           decoration: AppTheme.bentoCard(radius: 22),
           child: Column(
             children: [
-              TextField(
-                key: const Key('custodian-inbox-search-field'),
-                controller: _searchController,
-                autofillHints: const [],
-                onChanged: (v) => setState(() => _searchQuery = v.trim()),
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w500,
-                  color: AppTheme.textPrimary,
-                ),
-                decoration: InputDecoration(
-                  hintText: 'Search student, topic, or PC...',
-                  prefixIcon: const Icon(
-                    Icons.search_rounded,
-                    size: 20,
-                    color: AppTheme.textMuted,
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const Key('custodian-inbox-search-field'),
+                      controller: _searchController,
+                      autofillHints: const [],
+                      onChanged: (v) => setState(() => _searchQuery = v.trim()),
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w500,
+                        color: AppTheme.textPrimary,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: 'Search student, topic, or PC...',
+                        prefixIcon: const Icon(
+                          Icons.search_rounded,
+                          size: 20,
+                          color: AppTheme.textMuted,
+                        ),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                tooltip: 'Clear search',
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                                icon: const Icon(Icons.close_rounded, size: 18),
+                              )
+                            : null,
+                      ),
+                    ),
                   ),
-                  suffixIcon: _searchQuery.isNotEmpty
-                      ? IconButton(
-                          tooltip: 'Clear search',
-                          onPressed: () {
-                            _searchController.clear();
-                            setState(() => _searchQuery = '');
-                          },
-                          icon: const Icon(Icons.close_rounded, size: 18),
-                        )
-                      : null,
-                ),
+                  const SizedBox(width: 8),
+                  InkWell(
+                    key: const Key('custodian-inbox-plus-button'),
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => _showInboxQuickActionsSheet(state),
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: AppTheme.custodianTeal,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: const Icon(
+                        Icons.add_rounded,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 10),
               Container(

@@ -774,87 +774,7 @@ class _AdminInventoryTabState extends ConsumerState<AdminInventoryTab> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 1. Admin Lab Inventory Header + "+ Add lab" Button
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    margin: const EdgeInsets.only(top: 4),
-                    decoration: BoxDecoration(
-                      color: AppTheme.violetSoft,
-                      borderRadius: BorderRadius.circular(15),
-                    ),
-                    child: const Icon(
-                      Icons.grid_view_outlined,
-                      color: AppTheme.primaryBlue,
-                      size: 23,
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'CAMPUS RESOURCES',
-                          style: TextStyle(
-                            fontSize: 11.2,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.7,
-                            color: AppTheme.primaryBlue,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Lab inventory',
-                          style: TextStyle(
-                            fontSize: isPhone ? 25 : 29,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.8,
-                            color: AppTheme.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'Configure laboratories and manage workstation specifications.',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: AppTheme.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  ElevatedButton.icon(
-                    key: const Key('admin-open-add-lab-button'),
-                    style: ElevatedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                    onPressed: _showAddLabSheet,
-                    icon: const Icon(Icons.add_rounded, size: 17),
-                    label: const Text(
-                      'Add lab',
-                      style: TextStyle(
-                        fontSize: 12.8,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 18),
-
-              // 2. 3-Column KPI Strip (LABORATORIES | WORKSTATIONS | FLAGGED)
+              // 1. 3-Column KPI Strip (LABORATORIES | WORKSTATIONS | FLAGGED)
               Row(
                 children: [
                   Expanded(
@@ -1025,7 +945,7 @@ class _AdminInventoryTabState extends ConsumerState<AdminInventoryTab> {
                 ),
               ],
 
-              // 3. Configured laboratories Header + Filter Icon
+              // 3. Configured laboratories Header + Filter Icon + "+ Add lab" Button
               Row(
                 children: [
                   const Expanded(
@@ -1052,6 +972,7 @@ class _AdminInventoryTabState extends ConsumerState<AdminInventoryTab> {
                       ],
                     ),
                   ),
+                  const SizedBox(width: 8),
                   InkWell(
                     borderRadius: BorderRadius.circular(13),
                     onTap: _showRoomFilterSheet,
@@ -1075,6 +996,28 @@ class _AdminInventoryTabState extends ConsumerState<AdminInventoryTab> {
                         color: _roomStatusFilter != null
                             ? AppTheme.primaryBlue
                             : AppTheme.textSecondary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton.icon(
+                    key: const Key('admin-open-add-lab-button'),
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 11,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                    ),
+                    onPressed: _showAddLabSheet,
+                    icon: const Icon(Icons.add_rounded, size: 17),
+                    label: const Text(
+                      'Add lab',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                   ),
@@ -1816,57 +1759,61 @@ class _AdminRolesAndStrikesTabState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 1. Header + "+ Invite" Button
+              // 1. Search Bar Pill + "+ Invite" Button
               Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    margin: const EdgeInsets.only(top: 4),
-                    decoration: BoxDecoration(
-                      color: AppTheme.violetSoft,
-                      borderRadius: BorderRadius.circular(15),
-                    ),
-                    child: const Icon(
-                      Icons.person_outline_rounded,
-                      color: AppTheme.primaryBlue,
-                      size: 24,
-                    ),
-                  ),
-                  const SizedBox(width: 14),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'ACCESS CONTROL',
-                          style: TextStyle(
-                            fontSize: 11.2,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.7,
-                            color: AppTheme.primaryBlue,
+                    child: Container(
+                      decoration: AppTheme.bentoCard(radius: 18),
+                      child: TextField(
+                        key: const Key('admin-users-search-field'),
+                        controller: _searchCtrl,
+                        autofillHints: const [],
+                        onChanged: (v) =>
+                            setState(() => _searchQuery = v.trim()),
+                        style: const TextStyle(
+                          fontSize: 13.8,
+                          fontWeight: FontWeight.w500,
+                          color: AppTheme.textPrimary,
+                        ),
+                        decoration: InputDecoration(
+                          filled: true,
+                          fillColor: Colors.white,
+                          hintText: 'Search name, email, or student ID...',
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            size: 20,
+                            color: AppTheme.textMuted,
+                          ),
+                          suffixIcon: _searchQuery.isNotEmpty
+                              ? IconButton(
+                                  onPressed: () {
+                                    _searchCtrl.clear();
+                                    setState(() => _searchQuery = '');
+                                  },
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 18,
+                                  ),
+                                )
+                              : null,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(18),
+                            borderSide: BorderSide.none,
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(18),
+                            borderSide: BorderSide.none,
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(18),
+                            borderSide: const BorderSide(
+                              color: AppTheme.primaryBlue,
+                              width: 1.5,
+                            ),
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'User management',
-                          style: TextStyle(
-                            fontSize: isPhone ? 25 : 29,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.8,
-                            color: AppTheme.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'Assign system roles and manage account access.',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: AppTheme.textSecondary,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -1875,10 +1822,10 @@ class _AdminRolesAndStrikesTabState
                     style: ElevatedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
-                        vertical: 12,
+                        vertical: 14,
                       ),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(15),
                       ),
                     ),
                     onPressed: _showInviteGuideDialog,
@@ -1892,58 +1839,6 @@ class _AdminRolesAndStrikesTabState
                     ),
                   ),
                 ],
-              ),
-
-              const SizedBox(height: 18),
-
-              // 2. Search Bar Pill
-              Container(
-                decoration: AppTheme.bentoCard(radius: 18),
-                child: TextField(
-                  key: const Key('admin-users-search-field'),
-                  controller: _searchCtrl,
-                  autofillHints: const [],
-                  onChanged: (v) => setState(() => _searchQuery = v.trim()),
-                  style: const TextStyle(
-                    fontSize: 13.8,
-                    fontWeight: FontWeight.w500,
-                    color: AppTheme.textPrimary,
-                  ),
-                  decoration: InputDecoration(
-                    filled: true,
-                    fillColor: Colors.white,
-                    hintText: 'Search name, email, or student ID...',
-                    prefixIcon: const Icon(
-                      Icons.search_rounded,
-                      size: 20,
-                      color: AppTheme.textMuted,
-                    ),
-                    suffixIcon: _searchQuery.isNotEmpty
-                        ? IconButton(
-                            onPressed: () {
-                              _searchCtrl.clear();
-                              setState(() => _searchQuery = '');
-                            },
-                            icon: const Icon(Icons.close_rounded, size: 18),
-                          )
-                        : null,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(18),
-                      borderSide: BorderSide.none,
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(18),
-                      borderSide: BorderSide.none,
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(18),
-                      borderSide: const BorderSide(
-                        color: AppTheme.primaryBlue,
-                        width: 1.5,
-                      ),
-                    ),
-                  ),
-                ),
               ),
 
               const SizedBox(height: 14),
