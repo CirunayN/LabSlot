@@ -213,15 +213,18 @@ class LabSlotRepository {
       client
           .from('bookings')
           .select()
-          .order('scheduled_start', ascending: false),
+          .order('scheduled_start', ascending: false)
+          .limit(500),
       client
           .from('maintenance_tickets')
           .select()
-          .order('created_at', ascending: false),
+          .order('created_at', ascending: false)
+          .limit(300),
       client
           .from('chat_messages')
           .select()
-          .order('created_at', ascending: true),
+          .order('created_at', ascending: false)
+          .limit(800),
       client
           .from('audit_logs')
           .select()
@@ -239,6 +242,8 @@ class LabSlotRepository {
           .toList(),
       chatMessages: (results[5] as List)
           .map((m) => ChatMessage.fromMap(m))
+          .toList()
+          .reversed
           .toList(),
       auditLogs: (results[6] as List).map((m) => AuditLog.fromMap(m)).toList(),
     );
@@ -253,6 +258,34 @@ class LabSlotRepository {
     PcStation station,
   ) async {
     final client = _client!;
+    try {
+      await client.rpc(
+        'reserve_pc_station',
+        params: {
+          'p_booking_id': booking.id,
+          'p_student_id': booking.studentId,
+          'p_student_name': booking.studentName,
+          'p_student_id_number': booking.studentIdNumber,
+          'p_room_id': booking.roomId,
+          'p_room_name': booking.roomName,
+          'p_station_id': booking.stationId,
+          'p_station_number': booking.stationNumber,
+          'p_coursework_tag': booking.courseworkTag,
+          'p_scheduled_start': booking.scheduledStart.toUtc().toIso8601String(),
+          'p_scheduled_end': booking.scheduledEnd.toUtc().toIso8601String(),
+          'p_duration_hours': booking.durationHours,
+          'p_grace_period_deadline':
+              booking.gracePeriodDeadline.toUtc().toIso8601String(),
+          'p_qr_auth_code': booking.qrAuthCode,
+        },
+      );
+      return;
+    } on PostgrestException catch (e) {
+      // Only fall back on older un-migrated schemas where RPC is absent (PGRST202 / 42883)
+      if (e.code != 'PGRST202' && e.code != '42883') {
+        rethrow;
+      }
+    }
     await client.from('bookings').insert(booking.toMap());
     await client
         .from('pc_stations')
@@ -281,8 +314,23 @@ class LabSlotRepository {
     required Booking booking,
     PcStation? station,
     UserProfile? penalizedUser,
+    bool force = false,
   }) async {
     final client = _client!;
+    try {
+      await client.rpc(
+        'expire_single_ghost_slot',
+        params: {
+          'p_booking_id': booking.id,
+          'p_force': force,
+        },
+      );
+      return;
+    } on PostgrestException catch (e) {
+      if (e.code != 'PGRST202' && e.code != '42883') {
+        rethrow;
+      }
+    }
     await client
         .from('bookings')
         .update({'status': booking.status.dbValue})
@@ -350,8 +398,9 @@ class LabSlotRepository {
 
   Future<void> insertMaintenanceTicketAndQuarantineStation(
     MaintenanceTicket ticket,
-    PcStation station,
-  ) async {
+    PcStation station, {
+    List<Booking> cancelledPendingBookings = const [],
+  }) async {
     final client = _client!;
     await client.from('maintenance_tickets').insert(ticket.toMap());
     await client
@@ -363,6 +412,12 @@ class LabSlotRepository {
           'defect_notes': station.defectNotes,
         })
         .eq('id', station.id);
+    for (final cancelled in cancelledPendingBookings) {
+      await client
+          .from('bookings')
+          .update({'status': cancelled.status.dbValue})
+          .eq('id', cancelled.id);
+    }
   }
 
   Future<void> resolveMaintenanceTicketAndRestoreStation(
@@ -384,9 +439,9 @@ class LabSlotRepository {
           .from('pc_stations')
           .update({
             'status': restoredStation.status.dbValue,
-            'is_defective': false,
-            'defect_category': null,
-            'defect_notes': null,
+            'is_defective': restoredStation.isDefective,
+            'defect_category': restoredStation.defectCategory,
+            'defect_notes': restoredStation.defectNotes,
           })
           .eq('id', restoredStation.id);
     }

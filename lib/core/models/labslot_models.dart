@@ -360,6 +360,26 @@ class LabRoom {
     this.currentSubjectNote = 'Open for student reservations',
   });
 
+  /// Computes the daily operating window in hours from [openTime] (`HH:mm`) to
+  /// [closeTime] (`HH:mm`), falling back to `8.0` hours if unparseable.
+  double get dailyOperatingHours {
+    final openMins = tryParseHhMmToMinutes(openTime);
+    final closeMins = tryParseHhMmToMinutes(closeTime);
+    if (openMins == null || closeMins == null || closeMins <= openMins) {
+      return 8.0;
+    }
+    return (closeMins - openMins) / 60.0;
+  }
+
+  static int? tryParseHhMmToMinutes(String raw) {
+    final trimmed = raw.trim();
+    final match = RegExp(r'^([01]?\d|2[0-3]):([0-5]\d)$').firstMatch(trimmed);
+    if (match == null) return null;
+    final hours = int.parse(match.group(1)!);
+    final mins = int.parse(match.group(2)!);
+    return hours * 60 + mins;
+  }
+
   LabRoom copyWith({
     String? id,
     String? code,
@@ -439,6 +459,30 @@ class PcStation {
     this.defectNotes,
   });
 
+  static int compareNatural(PcStation a, PcStation b) {
+    final reg = RegExp(r'(\d+)');
+    final aMatches = reg.allMatches(a.stationNumber).toList();
+    final bMatches = reg.allMatches(b.stationNumber).toList();
+    if (aMatches.isNotEmpty && bMatches.isNotEmpty) {
+      final aPrefix = a.stationNumber
+          .substring(0, aMatches.first.start)
+          .toUpperCase();
+      final bPrefix = b.stationNumber
+          .substring(0, bMatches.first.start)
+          .toUpperCase();
+      final prefixCmp = aPrefix.compareTo(bPrefix);
+      if (prefixCmp != 0) return prefixCmp;
+      final aNum = int.tryParse(aMatches.last.group(1)!);
+      final bNum = int.tryParse(bMatches.last.group(1)!);
+      if (aNum != null && bNum != null && aNum != bNum) {
+        return aNum.compareTo(bNum);
+      }
+    }
+    return a.stationNumber.toUpperCase().compareTo(
+      b.stationNumber.toUpperCase(),
+    );
+  }
+
   PcStation copyWith({
     String? id,
     String? roomId,
@@ -451,6 +495,7 @@ class PcStation {
     bool? isDefective,
     String? defectCategory,
     String? defectNotes,
+    bool clearDefect = false,
   }) {
     return PcStation(
       id: id ?? this.id,
@@ -461,9 +506,11 @@ class PcStation {
       ramGb: ramGb ?? this.ramGb,
       gpu: gpu ?? this.gpu,
       installedSoftware: installedSoftware ?? this.installedSoftware,
-      isDefective: isDefective ?? this.isDefective,
-      defectCategory: defectCategory,
-      defectNotes: defectNotes,
+      isDefective: clearDefect ? false : (isDefective ?? this.isDefective),
+      defectCategory: clearDefect
+          ? null
+          : (defectCategory ?? this.defectCategory),
+      defectNotes: clearDefect ? null : (defectNotes ?? this.defectNotes),
     );
   }
 
@@ -546,6 +593,9 @@ class Booking {
 
   bool isGracePeriodExpired(DateTime now) =>
       status == BookingStatus.reserved && now.isAfter(gracePeriodDeadline);
+
+  bool isOverstay(DateTime now) =>
+      status == BookingStatus.checkedIn && now.isAfter(scheduledEnd);
 
   Booking copyWith({
     DateTime? gracePeriodDeadline,

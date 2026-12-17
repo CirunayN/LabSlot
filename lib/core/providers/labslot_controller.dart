@@ -169,7 +169,7 @@ class LabSlotState {
 
   List<PcStation> stationsForRoom(String roomId, {bool applyFilters = true}) {
     final list = stations.where((s) => s.roomId == roomId).toList()
-      ..sort((a, b) => a.stationNumber.compareTo(b.stationNumber));
+      ..sort(PcStation.compareNatural);
     if (!applyFilters) return list;
 
     final query = globalSearchQuery.trim().toLowerCase();
@@ -229,6 +229,11 @@ class LabSlotState {
 
   List<Booking> get activeCheckedInBookings =>
       bookings.where((b) => b.status == BookingStatus.checkedIn).toList();
+
+  List<Booking> get overstayCheckedInBookings {
+    final now = DateTime.now();
+    return bookings.where((b) => b.isOverstay(now)).toList();
+  }
 
   List<SupportTicketThread> buildTicketThreads({
     String? onlyForStudentId,
@@ -352,9 +357,20 @@ class LabSlotState {
     return bookingRemindersByUser[viewer.id] ?? true;
   }
 
-  int get availableStationsNowCount => stations
-      .where((s) => s.status == PcStatus.available && !s.isDefective)
-      .length;
+  int get availableStationsNowCount {
+    final openRoomIds = rooms
+        .where((r) => r.status == RoomStatus.open)
+        .map((r) => r.id)
+        .toSet();
+    return stations
+        .where(
+          (s) =>
+              openRoomIds.contains(s.roomId) &&
+              s.status == PcStatus.available &&
+              !s.isDefective,
+        )
+        .length;
+  }
 
   int get checkedInSessionsCount => bookings
       .where(
@@ -416,6 +432,7 @@ class LabSlotState {
             (viewer.strikeCount > 0 ? 1 : 0);
       case UserRole.custodian:
         return pendingCheckInBookings.length +
+            overstayCheckedInBookings.length +
             unreadCustodianThreadsCount +
             maintenanceTickets.where((t) => !t.isResolved).length;
       case UserRole.admin:
@@ -459,6 +476,7 @@ class LabSlotController extends Notifier<LabSlotState> {
   static final RegExp _otpCodeRegex = RegExp(r'^\d{6,8}$');
 
   final Map<String, String> _offlinePasswords = {};
+  final Set<String> _expiringBookingIds = {};
   String? _offlinePendingRecoveryEmail;
   String? _offlinePendingOtpCode;
   String? _pendingOtpTargetEmail;
@@ -568,12 +586,13 @@ class LabSlotController extends Notifier<LabSlotState> {
         .where(
           (b) =>
               b.status == BookingStatus.reserved &&
+              !_expiringBookingIds.contains(b.id) &&
               now.isAfter(b.gracePeriodDeadline),
         )
         .map((b) => b.id)
         .toList();
     for (final bookingId in expiredIds) {
-      triggerGhostSlotAutoRelease(bookingId);
+      triggerGhostSlotAutoRelease(bookingId, force: false);
     }
   }
 
@@ -1302,21 +1321,18 @@ class LabSlotController extends Notifier<LabSlotState> {
         if (existingProfile != null) {
           profile = existingProfile;
         } else {
+          // Never trust user_metadata['role'] for authorization; always default to student
           final meta = res.user!.userMetadata ?? const <String, dynamic>{};
-          final metaRole = UserRole.fromString(
-            meta['role']?.toString() ?? 'student',
-          );
           profile = UserProfile(
             id: res.user!.id,
-            studentIdNumber: metaRole == UserRole.student
-                ? meta['student_id_number']?.toString()
-                : null,
+            studentIdNumber: meta['student_id_number']?.toString(),
             email: resolvedEmail,
             fullName:
                 meta['full_name']?.toString() ?? resolvedEmail.split('@').first,
-            role: metaRole,
+            role: UserRole.student,
             courseDepartment:
-                meta['course_department']?.toString() ?? 'Campus Department',
+                meta['course_department']?.toString() ??
+                'BS Information Technology',
           );
           await _repo.upsertProfile(profile);
         }
@@ -1979,7 +1995,13 @@ class LabSlotController extends Notifier<LabSlotState> {
     );
   }
 
-  ActionResult triggerGhostSlotAutoRelease(String bookingId) {
+  ActionResult triggerGhostSlotAutoRelease(
+    String bookingId, {
+    bool force = true,
+  }) {
+    if (_expiringBookingIds.contains(bookingId)) {
+      return const ActionResult.err('Booking expiry is already processing.');
+    }
     final idx = state.bookings.indexWhere((b) => b.id == bookingId);
     if (idx == -1) {
       return const ActionResult.err('Booking not found.');
@@ -1988,11 +2010,18 @@ class LabSlotController extends Notifier<LabSlotState> {
     if (booking.status != BookingStatus.reserved) {
       return const ActionResult.err('Booking is already checked in or closed.');
     }
+    if (!force && !DateTime.now().isAfter(booking.gracePeriodDeadline)) {
+      return const ActionResult.err('Grace period has not expired yet.');
+    }
+
+    _expiringBookingIds.add(bookingId);
 
     final updatedBookings = List<Booking>.from(state.bookings);
     updatedBookings[idx] = booking.copyWith(
       status: BookingStatus.noShowCancelled,
-      gracePeriodDeadline: DateTime.now().subtract(const Duration(minutes: 1)),
+      gracePeriodDeadline: force
+          ? DateTime.now().subtract(const Duration(minutes: 1))
+          : booking.gracePeriodDeadline,
     );
 
     final updatedStations = state.stations.map((s) {
@@ -2035,14 +2064,30 @@ class LabSlotController extends Notifier<LabSlotState> {
       (s) => s.id == booking.stationId,
     );
     final penalizedUser = updatedUsers.where((u) => u.id == booking.studentId);
-    _syncToCloud(
-      (repo) => repo.expireBookingWithStrike(
-        booking: expiredBooking,
-        station: releasedStation.isEmpty ? null : releasedStation.first,
-        penalizedUser: penalizedUser.isEmpty ? null : penalizedUser.first,
-      ),
-      actionLabel: 'Grace period expiry',
-    );
+    if (_repo.isLiveConnected) {
+      final repo = _repo;
+      unawaited(
+        repo
+            .expireBookingWithStrike(
+              booking: expiredBooking,
+              station: releasedStation.isEmpty ? null : releasedStation.first,
+              penalizedUser: penalizedUser.isEmpty ? null : penalizedUser.first,
+              force: force,
+            )
+            .catchError((Object error) {
+              final detail = error is PostgrestException
+                  ? error.message
+                  : error.toString();
+              state = state.copyWith(
+                lastSyncError: 'Grace period expiry failed: $detail',
+              );
+              _scheduleRealtimeSync();
+            })
+            .whenComplete(() => _expiringBookingIds.remove(bookingId)),
+      );
+    } else {
+      _expiringBookingIds.remove(bookingId);
+    }
 
     return ActionResult.ok(
       '10-minute grace period expired: ${booking.stationNumber} auto-released to Available and +1 no-show strike recorded.',
@@ -2128,8 +2173,21 @@ class LabSlotController extends Notifier<LabSlotState> {
       defectNotes: description.trim(),
     );
 
+    // Release any pending (unclaimed) reservations on this defective station
+    // with ZERO strike penalty so the student is not unfairly penalized.
+    final cancelledPendingBookings = <Booking>[];
+    final updatedBookings = state.bookings.map((b) {
+      if (b.stationId == stationId && b.status == BookingStatus.reserved) {
+        final cancelled = b.copyWith(status: BookingStatus.cancelled);
+        cancelledPendingBookings.add(cancelled);
+        return cancelled;
+      }
+      return b;
+    }).toList();
+
     state = state.copyWith(
       stations: updatedStations,
+      bookings: updatedBookings,
       maintenanceTickets: [ticket, ...state.maintenanceTickets],
     );
 
@@ -2138,17 +2196,21 @@ class LabSlotController extends Notifier<LabSlotState> {
       (repo) => repo.insertMaintenanceTicketAndQuarantineStation(
         ticket,
         quarantinedStation,
+        cancelledPendingBookings: cancelledPendingBookings,
       ),
       actionLabel: 'Defect report',
     );
+    final releasedSuffix = cancelledPendingBookings.isEmpty
+        ? ''
+        : ' (${cancelledPendingBookings.length} pending reservation released without strike penalty)';
     _recordAuditLog(
       action: 'PC_QUARANTINED',
       details:
-          '${station.stationNumber} in ${room.code} flagged for ${ticket.issueCategory}',
+          '${station.stationNumber} in ${room.code} flagged for ${ticket.issueCategory}$releasedSuffix',
     );
 
     return ActionResult.ok(
-      '${station.stationNumber} quarantined as Under Maintenance and queued for custodian inspection.',
+      '${station.stationNumber} quarantined as Under Maintenance and queued for custodian inspection.$releasedSuffix',
     );
   }
 
@@ -2788,20 +2850,29 @@ class LabSlotController extends Notifier<LabSlotState> {
       resolvedAt: DateTime.now(),
     );
 
+    final remainingOpenForStation = updatedTickets
+        .where((t) => !t.isResolved && t.stationId == ticket.stationId)
+        .toList();
+    final hasActiveOccupancy = state.bookings.any(
+      (b) =>
+          b.stationId == ticket.stationId &&
+          b.status == BookingStatus.checkedIn,
+    );
+
     final updatedStations = state.stations.map((s) {
       if (s.id == ticket.stationId) {
-        return PcStation(
-          id: s.id,
-          roomId: s.roomId,
-          stationNumber: s.stationNumber,
-          status: PcStatus.available,
-          cpu: s.cpu,
-          ramGb: s.ramGb,
-          gpu: s.gpu,
-          installedSoftware: s.installedSoftware,
-          isDefective: false,
-          defectCategory: null,
-          defectNotes: null,
+        if (remainingOpenForStation.isNotEmpty) {
+          final nextOpen = remainingOpenForStation.first;
+          return s.copyWith(
+            status: PcStatus.maintenance,
+            isDefective: true,
+            defectCategory: nextOpen.issueCategory,
+            defectNotes: nextOpen.description,
+          );
+        }
+        return s.copyWith(
+          status: hasActiveOccupancy ? PcStatus.occupied : PcStatus.available,
+          clearDefect: true,
         );
       }
       return s;
@@ -2933,6 +3004,25 @@ class LabSlotController extends Notifier<LabSlotState> {
     }
 
     final existing = state.rooms[idx];
+    final nextOpenTime = (openTime != null && openTime.trim().isNotEmpty)
+        ? openTime.trim()
+        : existing.openTime;
+    final nextCloseTime = (closeTime != null && closeTime.trim().isNotEmpty)
+        ? closeTime.trim()
+        : existing.closeTime;
+    final openMins = LabRoom.tryParseHhMmToMinutes(nextOpenTime);
+    final closeMins = LabRoom.tryParseHhMmToMinutes(nextCloseTime);
+    if (openMins == null || closeMins == null) {
+      return const ActionResult.err(
+        'Validation failed: Operating hours must use 24-hour HH:mm format (e.g., 07:30 and 19:00).',
+      );
+    }
+    if (closeMins <= openMins) {
+      return const ActionResult.err(
+        'Validation failed: Close time must be later than open time.',
+      );
+    }
+
     final cleanNote = currentSubjectNote?.trim();
     final updatedRoom = existing.copyWith(
       code: cleanCode,
@@ -2941,12 +3031,8 @@ class LabSlotController extends Notifier<LabSlotState> {
           ? existing.buildingFloor
           : buildingFloor.trim(),
       status: status,
-      openTime: (openTime != null && openTime.trim().isNotEmpty)
-          ? openTime.trim()
-          : existing.openTime,
-      closeTime: (closeTime != null && closeTime.trim().isNotEmpty)
-          ? closeTime.trim()
-          : existing.closeTime,
+      openTime: nextOpenTime,
+      closeTime: nextCloseTime,
       currentSubjectNote: (cleanNote != null && cleanNote.isNotEmpty)
           ? cleanNote
           : status.label,
@@ -3171,6 +3257,23 @@ class LabSlotController extends Notifier<LabSlotState> {
     final idx = state.users.indexWhere((u) => u.id == userId);
     if (idx == -1) return const ActionResult.err('User not found.');
 
+    final existingUser = state.users[idx];
+    if (existingUser.role == UserRole.admin && newRole != UserRole.admin) {
+      if (state.currentUser?.id == userId) {
+        return const ActionResult.err(
+          'Administrators cannot demote their own active account.',
+        );
+      }
+      final otherAdminsCount = state.users
+          .where((u) => u.role == UserRole.admin && u.id != userId)
+          .length;
+      if (otherAdminsCount == 0) {
+        return const ActionResult.err(
+          'Cannot remove the last System Administrator account.',
+        );
+      }
+    }
+
     final updatedUsers = List<UserProfile>.from(state.users);
     updatedUsers[idx] = updatedUsers[idx].copyWith(
       role: newRole,
@@ -3314,11 +3417,14 @@ class LabSlotController extends Notifier<LabSlotState> {
                 ).difference(normalizedStart).inDays +
                 1)
             .clamp(1, 3650);
-    final totalStationsCount = targetRooms.fold<int>(
-      0,
-      (sum, r) => sum + state.stations.where((s) => s.roomId == r.id).length,
+    final totalDailyStationHours = targetRooms.fold<double>(
+      0.0,
+      (sum, r) =>
+          sum +
+          (state.stations.where((s) => s.roomId == r.id).length *
+              r.dailyOperatingHours),
     );
-    final availableRoomHours = totalStationsCount * 8 * daysCount;
+    final availableRoomHours = (totalDailyStationHours * daysCount).round();
     final utilizationPercent = availableRoomHours == 0
         ? 0.0
         : ((seatedHours / availableRoomHours) * 100).clamp(0.0, 100.0);

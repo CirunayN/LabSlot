@@ -36,7 +36,7 @@ class _StudentBookingPassTabState extends ConsumerState<StudentBookingPassTab> {
           now.isAfter(active.gracePeriodDeadline)) {
         final res = ref
             .read(labSlotProvider.notifier)
-            .triggerGhostSlotAutoRelease(active.id);
+            .triggerGhostSlotAutoRelease(active.id, force: false);
         if (mounted && res.success) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
