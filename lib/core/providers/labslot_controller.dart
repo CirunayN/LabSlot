@@ -454,8 +454,15 @@ class LabSlotController extends Notifier<LabSlotState> {
       ref.read(localPreferencesRepositoryProvider);
 
   // Used strictly when running offline unit/widget tests without Supabase
+  @visibleForTesting
+  static const String offlineTestResetCode = '654321';
+  static final RegExp _otpCodeRegex = RegExp(r'^\d{6,8}$');
+
   final Map<String, String> _offlinePasswords = {};
   String? _offlinePendingRecoveryEmail;
+  String? _offlinePendingOtpCode;
+  String? _pendingOtpTargetEmail;
+  String? _pendingOtpIdentifier;
   bool _localCacheLoaded = false;
   bool _syncInFlight = false;
   DateTime? _lastGhostRpcAt;
@@ -887,7 +894,15 @@ class LabSlotController extends Notifier<LabSlotState> {
         lower.contains('over_email_send_rate_limit') ||
         lower.contains('for security purposes, you can only request this after')) {
       return const ActionResult.err(
-        'Too many password reset requests. Please wait a minute before requesting another link.',
+        'Too many reset code requests. Please wait a minute before requesting another code.',
+      );
+    }
+    if (lower.contains('token has expired') ||
+        lower.contains('otp_expired') ||
+        lower.contains('token is invalid') ||
+        (lower.contains('invalid') && lower.contains('token'))) {
+      return const ActionResult.err(
+        'Invalid or expired verification code. Please check the code in your email or request a new one.',
       );
     }
     if (lower.contains('new password should be different')) {
@@ -958,13 +973,16 @@ class LabSlotController extends Notifier<LabSlotState> {
           redirectTo: SupabaseConfig.passwordResetRedirectUrl,
         );
 
+        _pendingOtpTargetEmail = resolvedEmail;
+        _pendingOtpIdentifier = trimmedInput.toLowerCase();
+
         if (isSixDigitId) {
           return ActionResult.ok(
-            'Password reset link sent to ${_maskEmailForDisplay(resolvedEmail)}. Open the link on this device to set a new password.',
+            'Verification code sent to ${_maskEmailForDisplay(resolvedEmail)}. Enter the code from your email to reset your password.',
           );
         }
         return ActionResult.ok(
-          'If an account exists for $resolvedEmail, a password reset link has been sent. Open the link on this device to set a new password.',
+          'If an account exists for $resolvedEmail, a verification code has been sent. Enter the code below to reset your password.',
         );
       } catch (e) {
         return _mapCloudAuthError(e, fallbackPrefix: 'Password reset failed');
@@ -991,15 +1009,135 @@ class LabSlotController extends Notifier<LabSlotState> {
       }
     }
 
+    _pendingOtpTargetEmail = resolvedEmail;
+    _pendingOtpIdentifier = trimmedInput.toLowerCase();
     _offlinePendingRecoveryEmail = resolvedEmail;
+    _offlinePendingOtpCode = offlineTestResetCode;
     if (isSixDigitId) {
       return ActionResult.ok(
-        'Password reset link sent to ${_maskEmailForDisplay(resolvedEmail)}. Open the link on this device to set a new password.',
+        'Verification code sent to ${_maskEmailForDisplay(resolvedEmail)}. Enter the code from your email to reset your password.',
       );
     }
     return ActionResult.ok(
-      'If an account exists for $resolvedEmail, a password reset link has been sent. Open the link on this device to set a new password.',
+      'If an account exists for $resolvedEmail, a verification code has been sent. Enter the code below to reset your password.',
     );
+  }
+
+  /// Verifies the 6-to-8 digit email recovery OTP code (`OtpType.recovery`) and
+  /// transitions the app into `isPasswordRecoveryMode` (`ResetPasswordScreen`).
+  Future<ActionResult> verifyPasswordResetCode({
+    required String identifier,
+    required String code,
+  }) async {
+    final cleanCode = code.trim().replaceAll(RegExp(r'\s+'), '');
+    if (!_otpCodeRegex.hasMatch(cleanCode)) {
+      return const ActionResult.err(
+        'Please enter the 6-digit verification code sent to your email.',
+      );
+    }
+
+    final trimmedInput = identifier.trim();
+    if (trimmedInput.isEmpty &&
+        (_pendingOtpTargetEmail == null || _pendingOtpTargetEmail!.isEmpty)) {
+      return const ActionResult.err(
+        'Please enter your registered Email or 6-Digit Student ID.',
+      );
+    }
+
+    String resolvedEmail = trimmedInput.toLowerCase();
+    final isSixDigitId = _sixDigitStudentIdRegex.hasMatch(trimmedInput);
+
+    if (trimmedInput.isEmpty && _pendingOtpTargetEmail != null) {
+      resolvedEmail = _pendingOtpTargetEmail!;
+    } else if (_pendingOtpTargetEmail != null &&
+        _pendingOtpIdentifier == trimmedInput.toLowerCase()) {
+      resolvedEmail = _pendingOtpTargetEmail!;
+    } else if (!isSixDigitId &&
+        (!resolvedEmail.contains('@') || !resolvedEmail.contains('.'))) {
+      return const ActionResult.err(
+        'Please enter a valid email address or a 6-digit Student ID.',
+      );
+    }
+
+    if (_repo.isLiveConnected) {
+      try {
+        if (isSixDigitId && !resolvedEmail.contains('@')) {
+          final lookedUpEmail = await _repo.resolveEmailByStudentId(
+            trimmedInput,
+          );
+          if (lookedUpEmail == null) {
+            return ActionResult.err(
+              'No student account found with Student ID "$trimmedInput".',
+            );
+          }
+          resolvedEmail = lookedUpEmail.toLowerCase();
+        }
+
+        final authRes = await _repo.verifyPasswordResetOtp(
+          email: resolvedEmail,
+          token: cleanCode,
+        );
+        if (authRes.session == null && _repo.currentSession == null) {
+          return const ActionResult.err(
+            'Invalid or expired verification code. Please request a new code.',
+          );
+        }
+
+        await _teardownRealtimeSubscriptions();
+        _liveSyncTimer?.cancel();
+        _liveSyncTimer = null;
+        _pendingOtpTargetEmail = null;
+        _pendingOtpIdentifier = null;
+
+        state = state.copyWith(
+          isPasswordRecoveryMode: true,
+          passwordRecoveryEmail: authRes.user?.email ?? resolvedEmail,
+          clearCurrentUser: true,
+          clearPendingAuthNotice: true,
+        );
+        return const ActionResult.ok(
+          'Code verified! Please set your new password.',
+        );
+      } catch (e) {
+        return _mapCloudAuthError(e, fallbackPrefix: 'Code verification failed');
+      }
+    }
+
+    // Offline unit-test mode
+    if (isSixDigitId && !resolvedEmail.contains('@')) {
+      final byId = state.users.where((u) => u.studentIdNumber == trimmedInput);
+      if (byId.isEmpty) {
+        return ActionResult.err(
+          'No student account found with Student ID "$trimmedInput".',
+        );
+      }
+      resolvedEmail = byId.first.email.toLowerCase();
+    }
+
+    final matchingUser = state.users.where(
+      (u) => u.email.toLowerCase() == resolvedEmail,
+    );
+    if (matchingUser.isEmpty) {
+      return ActionResult.err('No account found for "$trimmedInput".');
+    }
+    if (_offlinePendingOtpCode == null ||
+        _offlinePendingRecoveryEmail != resolvedEmail ||
+        cleanCode != _offlinePendingOtpCode) {
+      return const ActionResult.err(
+        'Invalid or expired verification code. Please check the code in your email or request a new one.',
+      );
+    }
+
+    _offlinePendingOtpCode = null;
+    _pendingOtpTargetEmail = null;
+    _pendingOtpIdentifier = null;
+    state = state.copyWith(
+      isPasswordRecoveryMode: true,
+      passwordRecoveryEmail: resolvedEmail,
+      clearCurrentUser: true,
+      clearPendingAuthNotice: true,
+    );
+    return const ActionResult.ok('Code verified! Please set your new password.');
   }
 
   @visibleForTesting
@@ -1038,7 +1176,7 @@ class LabSlotController extends Notifier<LabSlotState> {
           clearCurrentUser: true,
         );
         return const ActionResult.err(
-          'Your password recovery session expired. Please request a new reset link.',
+          'Your password recovery session expired. Please request a new reset code.',
         );
       }
 
@@ -1105,6 +1243,9 @@ class LabSlotController extends Notifier<LabSlotState> {
     _liveSyncTimer?.cancel();
     _liveSyncTimer = null;
     _offlinePendingRecoveryEmail = null;
+    _offlinePendingOtpCode = null;
+    _pendingOtpTargetEmail = null;
+    _pendingOtpIdentifier = null;
     if (_repo.isLiveConnected) {
       await _teardownRealtimeSubscriptions();
       try {

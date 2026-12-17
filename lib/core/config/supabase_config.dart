@@ -65,10 +65,10 @@ class SupabaseConfig {
         lower.contains('otp_expired') ||
         lower.contains('invalid') ||
         lower.contains('access_denied')) {
-      return 'This password reset link is invalid or has expired. Please request a new reset link.';
+      return 'Invalid or expired verification code. Please check the code in your email or request a new one.';
     }
     return raw.isEmpty
-        ? 'Could not verify the password reset link. Please request a new one.'
+        ? 'Could not verify the password reset code. Please request a new one.'
         : raw;
   }
 

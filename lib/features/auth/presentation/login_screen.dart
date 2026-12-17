@@ -551,7 +551,10 @@ class _ForgotPasswordDialog extends ConsumerStatefulWidget {
 
 class _ForgotPasswordDialogState extends ConsumerState<_ForgotPasswordDialog> {
   late final TextEditingController _identifierController;
+  final TextEditingController _otpCodeController = TextEditingController();
+  bool _isCodeStep = false;
   bool _isSending = false;
+  bool _isVerifying = false;
   String? _errorMessage;
   String? _successMessage;
   int _resendCooldownSeconds = 0;
@@ -569,6 +572,7 @@ class _ForgotPasswordDialogState extends ConsumerState<_ForgotPasswordDialog> {
   void dispose() {
     _cooldownTimer?.cancel();
     _identifierController.dispose();
+    _otpCodeController.dispose();
     super.dispose();
   }
 
@@ -590,7 +594,7 @@ class _ForgotPasswordDialogState extends ConsumerState<_ForgotPasswordDialog> {
   }
 
   Future<void> _submitResetRequest() async {
-    if (_isSending || _resendCooldownSeconds > 0) return;
+    if (_isSending || _isVerifying || _resendCooldownSeconds > 0) return;
 
     setState(() {
       _isSending = true;
@@ -607,6 +611,7 @@ class _ForgotPasswordDialogState extends ConsumerState<_ForgotPasswordDialog> {
       if (res.success) {
         _successMessage = res.message;
         _errorMessage = null;
+        _isCodeStep = true;
       } else {
         _errorMessage = res.message;
       }
@@ -617,9 +622,50 @@ class _ForgotPasswordDialogState extends ConsumerState<_ForgotPasswordDialog> {
     }
   }
 
+  Future<void> _submitVerifyCode() async {
+    if (_isVerifying || _isSending) return;
+
+    setState(() {
+      _isVerifying = true;
+      _errorMessage = null;
+    });
+
+    final res = await ref
+        .read(labSlotProvider.notifier)
+        .verifyPasswordResetCode(
+          identifier: _identifierController.text,
+          code: _otpCodeController.text,
+        );
+
+    if (!mounted) return;
+    if (res.success) {
+      Navigator.of(context).pop();
+      return;
+    }
+
+    setState(() {
+      _isVerifying = false;
+      _errorMessage = res.message;
+    });
+  }
+
+  void _jumpToCodeStep() {
+    if (_identifierController.text.trim().isEmpty) {
+      setState(() {
+        _errorMessage =
+            'Please enter your registered Email or 6-Digit Student ID first.';
+      });
+      return;
+    }
+    setState(() {
+      _errorMessage = null;
+      _isCodeStep = true;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final hasSent = _successMessage != null;
+    final busy = _isSending || _isVerifying;
 
     return AlertDialog(
       title: Row(
@@ -630,17 +676,19 @@ class _ForgotPasswordDialogState extends ConsumerState<_ForgotPasswordDialog> {
               color: AppTheme.violetSoft,
               borderRadius: BorderRadius.circular(12),
             ),
-            child: const Icon(
-              Icons.lock_reset_rounded,
+            child: Icon(
+              _isCodeStep
+                  ? Icons.verified_user_outlined
+                  : Icons.lock_reset_rounded,
               color: AppTheme.primaryBlue,
               size: 20,
             ),
           ),
           const SizedBox(width: 10),
-          const Expanded(
+          Expanded(
             child: Text(
-              'Reset Password',
-              style: TextStyle(
+              _isCodeStep ? 'Enter Verification Code' : 'Reset Password',
+              style: const TextStyle(
                 fontSize: 17.5,
                 fontWeight: FontWeight.w800,
                 color: AppTheme.textPrimary,
@@ -657,9 +705,9 @@ class _ForgotPasswordDialogState extends ConsumerState<_ForgotPasswordDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                hasSent
-                    ? 'Check your email inbox (and spam folder) for your LabSlot recovery link. Open it on this device to set a new password.'
-                    : 'Enter your registered Email address or 6-Digit Student ID and we will send you a password reset link.',
+                _isCodeStep
+                    ? 'Check your Gmail inbox (and spam folder) for your LabSlot verification code, then type it below to set a new password.'
+                    : 'Enter your registered Email address or 6-Digit Student ID and we will send a verification code to your email.',
                 style: const TextStyle(
                   fontSize: 13,
                   color: AppTheme.textSecondary,
@@ -667,24 +715,184 @@ class _ForgotPasswordDialogState extends ConsumerState<_ForgotPasswordDialog> {
                 ),
               ),
               const SizedBox(height: 16),
-              TextField(
-                key: const Key('forgot-password-identifier-field'),
-                controller: _identifierController,
-                keyboardType: TextInputType.emailAddress,
-                autofillHints: const [],
-                textInputAction: TextInputAction.done,
-                onChanged: (_) {
-                  if (_errorMessage != null) {
-                    setState(() => _errorMessage = null);
-                  }
-                },
-                onSubmitted: (_) => _submitResetRequest(),
-                decoration: const InputDecoration(
-                  labelText: 'Email or 6-Digit Student ID',
-                  hintText: 'e.g., 556466 or student@campus.edu',
-                  prefixIcon: Icon(Icons.person_outline_rounded),
+              if (!_isCodeStep) ...[
+                TextField(
+                  key: const Key('forgot-password-identifier-field'),
+                  controller: _identifierController,
+                  keyboardType: TextInputType.emailAddress,
+                  autofillHints: const [],
+                  textInputAction: TextInputAction.done,
+                  onChanged: (_) {
+                    if (_errorMessage != null) {
+                      setState(() => _errorMessage = null);
+                    }
+                  },
+                  onSubmitted: (_) => _submitResetRequest(),
+                  decoration: const InputDecoration(
+                    labelText: 'Email or 6-Digit Student ID',
+                    hintText: 'e.g., 556466 or student@campus.edu',
+                    prefixIcon: Icon(Icons.person_outline_rounded),
+                  ),
                 ),
-              ),
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    key: const Key('forgot-password-have-code-button'),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 4,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: busy ? null : _jumpToCodeStep,
+                    child: const Text(
+                      'Already have a code?',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ] else ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 9,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.cardElevated,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppTheme.borderSubtle),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.alternate_email_rounded,
+                        size: 16,
+                        color: AppTheme.primaryBlue,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _identifierController.text.trim(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        key: const Key('forgot-password-change-email-button'),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: busy
+                            ? null
+                            : () => setState(() {
+                                _isCodeStep = false;
+                                _errorMessage = null;
+                              }),
+                        child: const Text(
+                          'Change',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  key: const Key('forgot-password-otp-field'),
+                  controller: _otpCodeController,
+                  keyboardType: TextInputType.number,
+                  textAlign: TextAlign.center,
+                  maxLength: 8,
+                  autofocus: true,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  autofillHints: const [],
+                  textInputAction: TextInputAction.done,
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 6,
+                    color: AppTheme.textPrimary,
+                  ),
+                  onChanged: (_) {
+                    if (_errorMessage != null) {
+                      setState(() => _errorMessage = null);
+                    }
+                  },
+                  onSubmitted: (_) => _submitVerifyCode(),
+                  decoration: const InputDecoration(
+                    labelText: 'Verification Code',
+                    hintText: '000000',
+                    hintStyle: TextStyle(
+                      letterSpacing: 6,
+                      color: AppTheme.textMuted,
+                    ),
+                    prefixIcon: Icon(Icons.pin_outlined),
+                    counterText: '',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const Text(
+                      "Didn't receive the code?",
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                    TextButton.icon(
+                      key: const Key('forgot-password-resend-button'),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: (busy || _resendCooldownSeconds > 0)
+                          ? null
+                          : _submitResetRequest,
+                      icon: const Icon(Icons.refresh_rounded, size: 15),
+                      label: Text(
+                        _isSending
+                            ? 'Sending...'
+                            : _resendCooldownSeconds > 0
+                            ? 'Resend (${_resendCooldownSeconds}s)'
+                            : 'Resend Code',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               if (_errorMessage != null) ...[
                 const SizedBox(height: 12),
                 Container(
@@ -764,26 +972,31 @@ class _ForgotPasswordDialogState extends ConsumerState<_ForgotPasswordDialog> {
       actions: [
         TextButton(
           key: const Key('forgot-password-close-button'),
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(hasSent ? 'Back to Sign In' : 'Cancel'),
+          onPressed: busy ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
         ),
-        ElevatedButton.icon(
-          key: const Key('forgot-password-submit-button'),
-          onPressed: (_isSending || _resendCooldownSeconds > 0)
-              ? null
-              : _submitResetRequest,
-          icon: Icon(
-            hasSent ? Icons.refresh_rounded : Icons.send_rounded,
-            size: 17,
+        if (!_isCodeStep)
+          ElevatedButton.icon(
+            key: const Key('forgot-password-submit-button'),
+            onPressed: (_isSending || _resendCooldownSeconds > 0)
+                ? null
+                : _submitResetRequest,
+            icon: const Icon(Icons.send_rounded, size: 17),
+            label: Text(
+              _isSending
+                  ? 'Sending...'
+                  : _resendCooldownSeconds > 0
+                  ? 'Resend (${_resendCooldownSeconds}s)'
+                  : 'Send Code',
+            ),
+          )
+        else
+          ElevatedButton.icon(
+            key: const Key('forgot-password-verify-button'),
+            onPressed: busy ? null : _submitVerifyCode,
+            icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
+            label: Text(_isVerifying ? 'Verifying...' : 'Verify Code'),
           ),
-          label: Text(
-            _isSending
-                ? 'Sending...'
-                : _resendCooldownSeconds > 0
-                ? 'Resend (${_resendCooldownSeconds}s)'
-                : (hasSent ? 'Resend Link' : 'Send Reset Link'),
-          ),
-        ),
       ],
     );
   }

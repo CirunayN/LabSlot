@@ -82,9 +82,20 @@ class LabSlotRepository {
 
   Future<void> requestPasswordResetEmail({
     required String email,
-    required String redirectTo,
+    String? redirectTo,
   }) async {
     await _client!.auth.resetPasswordForEmail(email, redirectTo: redirectTo);
+  }
+
+  Future<AuthResponse> verifyPasswordResetOtp({
+    required String email,
+    required String token,
+  }) async {
+    return _client!.auth.verifyOTP(
+      email: email,
+      token: token,
+      type: OtpType.recovery,
+    );
   }
 
   Future<void> updateCurrentUserPassword(String newPassword) async {
