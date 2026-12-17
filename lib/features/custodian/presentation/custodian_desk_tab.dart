@@ -76,8 +76,15 @@ class _CustodianDeskTabState extends ConsumerState<CustodianDeskTab> {
         .pendingCheckInBookings
         .where((b) => b.qrAuthCode.toLowerCase() == clean.toLowerCase())
         .toList();
+    var seatedMatches = ref
+        .read(labSlotProvider)
+        .activeCheckedInBookings
+        .where((b) => b.qrAuthCode.toLowerCase() == clean.toLowerCase())
+        .toList();
 
-    if (pendingMatches.isEmpty && SupabaseConfig.isLiveConnected) {
+    if (pendingMatches.isEmpty &&
+        seatedMatches.isEmpty &&
+        SupabaseConfig.isLiveConnected) {
       await ref.read(labSlotProvider.notifier).syncFromSupabase(silent: true);
       if (!mounted) return;
       pendingMatches = ref
@@ -85,21 +92,127 @@ class _CustodianDeskTabState extends ConsumerState<CustodianDeskTab> {
           .pendingCheckInBookings
           .where((b) => b.qrAuthCode.toLowerCase() == clean.toLowerCase())
           .toList();
+      seatedMatches = ref
+          .read(labSlotProvider)
+          .activeCheckedInBookings
+          .where((b) => b.qrAuthCode.toLowerCase() == clean.toLowerCase())
+          .toList();
     }
 
-    if (pendingMatches.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Scanned "$clean" — filtered queue. No pending check-in pass matched.',
-          ),
-          backgroundColor: AppTheme.warningAmber,
-        ),
-      );
+    if (pendingMatches.isNotEmpty) {
+      setState(() => _deskSegmentIndex = 0);
+      await _confirmScannedCheckIn(pendingMatches.first);
       return;
     }
 
-    await _confirmScannedCheckIn(pendingMatches.first);
+    if (seatedMatches.isNotEmpty) {
+      setState(() => _deskSegmentIndex = 1);
+      await _confirmScannedCheckOut(seatedMatches.first);
+      return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Scanned "$clean" — filtered queue. No active pending or seated pass matched.',
+        ),
+        backgroundColor: AppTheme.warningAmber,
+      ),
+    );
+  }
+
+  Future<void> _confirmScannedCheckOut(Booking booking) async {
+    final timeFormat = DateFormat('h:mm a');
+    final overstay = booking.isOverstay(DateTime.now());
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Active Session Pass Scanned'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: overstay ? AppTheme.reservedBg : AppTheme.custodianSoft,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                overstay
+                    ? 'OVERSTAY • ${booking.qrAuthCode}'
+                    : 'Seated Active • ${booking.qrAuthCode}',
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 12,
+                  color: overstay
+                      ? AppTheme.reservedRed
+                      : AppTheme.custodianTeal,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              '${booking.studentName} (${booking.studentIdNumber})',
+              style: const TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 15,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${booking.roomName} • Workstation ${booking.stationNumber}',
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppTheme.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Slot window: ${timeFormat.format(booking.scheduledStart)} – ${timeFormat.format(booking.scheduledEnd)} (${booking.durationHours} hr)',
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AppTheme.textSecondary,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Filter Only'),
+          ),
+          ElevatedButton.icon(
+            key: const Key('confirm-scanned-checkout-button'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.custodianTeal,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () {
+              final res = ref
+                  .read(labSlotProvider.notifier)
+                  .processStudentCheckOut(booking.id);
+              Navigator.of(ctx).pop();
+              if (res.success) {
+                _searchCodeController.clear();
+                setState(() => _searchQuery = '');
+              }
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(res.message),
+                  backgroundColor: res.success
+                      ? AppTheme.availableGreen
+                      : AppTheme.reservedRed,
+                ),
+              );
+            },
+            icon: const Icon(Icons.logout_rounded),
+            label: const Text('Confirm Check-Out'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _confirmScannedCheckIn(Booking booking) async {
@@ -931,11 +1044,17 @@ class _CustodianBookingQueueCard extends ConsumerWidget {
     ];
     final (avatarBg, avatarFg) =
         avatarPalettes[colorSeed % avatarPalettes.length];
+    final isOverstay = isSeated && booking.isOverstay(DateTime.now());
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(18),
-      decoration: AppTheme.bentoCard(radius: 24),
+      decoration: AppTheme.bentoCard(
+        radius: 24,
+        borderColor: isOverstay
+            ? AppTheme.reservedRed.withValues(alpha: 0.45)
+            : null,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -989,11 +1108,15 @@ class _CustodianBookingQueueCard extends ConsumerWidget {
               ),
               const SizedBox(width: 8),
               Text(
-                timeFormat.format(booking.scheduledStart),
-                style: const TextStyle(
+                isOverstay
+                    ? 'Ended ${timeFormat.format(booking.scheduledEnd)}'
+                    : timeFormat.format(booking.scheduledStart),
+                style: TextStyle(
                   fontSize: 11.8,
-                  fontWeight: FontWeight.w600,
-                  color: AppTheme.textMuted,
+                  fontWeight: isOverstay ? FontWeight.w800 : FontWeight.w600,
+                  color: isOverstay
+                      ? AppTheme.reservedRed
+                      : AppTheme.textMuted,
                 ),
               ),
             ],
@@ -1078,24 +1201,34 @@ class _CustodianBookingQueueCard extends ConsumerWidget {
                     vertical: 5,
                   ),
                   decoration: BoxDecoration(
-                    color: AppTheme.custodianSoft,
+                    color: isOverstay
+                        ? AppTheme.reservedBg
+                        : AppTheme.custodianSoft,
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        isSeated ? Icons.circle : Icons.check_rounded,
-                        size: isSeated ? 7 : 13,
-                        color: AppTheme.custodianTeal,
+                        isOverstay
+                            ? Icons.timer_off_outlined
+                            : (isSeated ? Icons.circle : Icons.check_rounded),
+                        size: isOverstay ? 12.5 : (isSeated ? 7 : 13),
+                        color: isOverstay
+                            ? AppTheme.reservedRed
+                            : AppTheme.custodianTeal,
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        isSeated ? 'Seated' : 'Valid pass',
-                        style: const TextStyle(
+                        isOverstay
+                            ? 'OVERSTAY'
+                            : (isSeated ? 'Seated' : 'Valid pass'),
+                        style: TextStyle(
                           fontSize: 10.8,
                           fontWeight: FontWeight.w800,
-                          color: AppTheme.custodianTeal,
+                          color: isOverstay
+                              ? AppTheme.reservedRed
+                              : AppTheme.custodianTeal,
                         ),
                       ),
                     ],

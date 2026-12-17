@@ -500,7 +500,9 @@ class _AdminInventoryTabState extends ConsumerState<AdminInventoryTab> {
                       closeTime: closeCtrl.text,
                       currentSubjectNote: noteCtrl.text,
                     );
-                Navigator.of(ctx).pop();
+                if (res.success) {
+                  Navigator.of(ctx).pop();
+                }
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text(res.message),
@@ -1702,6 +1704,7 @@ class _AdminRolesAndStrikesTabState
   final _searchCtrl = TextEditingController();
   String _searchQuery = '';
   UserRole? _roleFilter;
+  int _roleDropdownNonce = 0;
 
   @override
   void dispose() {
@@ -2133,7 +2136,9 @@ class _AdminRolesAndStrikesTabState
                             ),
                             const SizedBox(height: 6),
                             DropdownButtonFormField<UserRole>(
-                              key: ValueKey('role-${u.id}-${u.role.dbValue}'),
+                              key: ValueKey(
+                                'role-${u.id}-${u.role.dbValue}-$_roleDropdownNonce',
+                              ),
                               initialValue: u.role,
                               isExpanded: true,
                               items: [
@@ -2156,8 +2161,16 @@ class _AdminRolesAndStrikesTabState
                                     u.id,
                                     newRole,
                                   );
+                                  if (!res.success) {
+                                    setState(() => _roleDropdownNonce++);
+                                  }
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text(res.message)),
+                                    SnackBar(
+                                      content: Text(res.message),
+                                      backgroundColor: res.success
+                                          ? AppTheme.availableGreen
+                                          : AppTheme.reservedRed,
+                                    ),
                                   );
                                 }
                               },

@@ -344,6 +344,22 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
           ),
         );
       }
+      if (st.overstayCheckedInBookings.isNotEmpty) {
+        items.add(
+          _ShellNotificationItem(
+            icon: Icons.timer_off_outlined,
+            title:
+                '${st.overstayCheckedInBookings.length} seated session(s) past end time',
+            subtitle: 'Review OVERSTAY workstations under Seated check-ins.',
+            accentColor: AppTheme.reservedRed,
+            bgColor: AppTheme.reservedBg,
+            onTap: () {
+              Navigator.of(sheetCtx).pop();
+              _selectTab(0, viewer, st);
+            },
+          ),
+        );
+      }
       final openMaint = st.maintenanceTickets
           .where((t) => !t.isResolved)
           .length;
@@ -444,6 +460,13 @@ class _LabSlotShellState extends ConsumerState<LabSlotShell> {
 
       final viewer = next.currentUser;
       if (viewer == null) return;
+      if (prev?.currentUser != null &&
+          (prev!.currentUser!.id != viewer.id ||
+              prev.currentUser!.role != viewer.role) &&
+          _selectedIndex != 0 &&
+          mounted) {
+        setState(() => _selectedIndex = 0);
+      }
       if (viewer.role == UserRole.student &&
           _selectedIndex == 1 &&
           next.unreadBookingPassCount > 0) {
